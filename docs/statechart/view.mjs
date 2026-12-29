@@ -1,35 +1,33 @@
-export const title = "proven-loop agent control flow";
+export const title = "Proven Loop runtime statechart";
 
 export const colors = {
-  start: "tan",
-  loop: "blue",
-  gate: "purple",
-  exec: "teal",
-  stop: "orange",
+  Setup: "blue",
+  Loop: "teal",
+  Gate: "orange",
+  Execution: "purple",
+  Terminal: "tan",
 };
 
 export const state = (v) => {
   switch (v.phase) {
-    case "idle":
-      return "Idle";
+    case "init":
+      return "Start";
     case "stop_check":
-      return "Checking stop bounds";
-    case "wait_model":
-      return "Waiting on model";
+      return "Check stop bounds";
+    case "model":
+      return "Stream model turn";
+    case "fail_truncated":
+      return "Fail truncated calls";
+    case "prepare":
+      return "Prepare batch call";
     case "gate":
-      return "Gating tool call";
-    case "rewrite_gate":
-      return "Re-gating rewritten call";
-    case "execute":
-      return "Executing allowed call";
+      return v.rewritten ? "Gate rewritten call" : "Gate proposed call";
+    case "execute_parallel":
+      return "Execute allowed batch";
     case "record_turn":
-      return "Recording turn and trace";
+      return "Record turn counters";
     case "stopped":
-      if (v.stopReason === "completed") return "Stopped: completed";
-      if (v.stopReason === "provider_error" || v.stopReason === "aborted") {
-        return "Stopped: error or abort";
-      }
-      return "Stopped: bound reached";
+      return v.stopReason === "completed" ? "Stopped (completed)" : "Stopped (bound or error)";
     default:
       return v.phase;
   }
@@ -37,30 +35,31 @@ export const state = (v) => {
 
 export const group = (v) => {
   switch (v.phase) {
-    case "idle":
-      return "start";
+    case "init":
+      return "Setup";
     case "stop_check":
-    case "wait_model":
+    case "model":
     case "record_turn":
-      return "loop";
+      return "Loop";
+    case "fail_truncated":
+    case "prepare":
     case "gate":
-    case "rewrite_gate":
-      return "gate";
-    case "execute":
-      return "exec";
+      return "Gate";
+    case "execute_parallel":
+      return "Execution";
     case "stopped":
-      return "stop";
+      return "Terminal";
     default:
-      return "loop";
+      return undefined;
   }
 };
 
 export const step = (action, from, to) => {
   switch (action) {
     case "StartRun":
-      return "start run";
+      return "begin run";
     case "StopCheckPass":
-      return "within bounds";
+      return "bounds within limit";
     case "StopByMaxSteps":
       return "max steps reached";
     case "StopByPatience":
@@ -68,23 +67,35 @@ export const step = (action, from, to) => {
     case "StopByBudgetOrTime":
       return "budget or wall time reached";
     case "ModelCompletes":
-      return "model finishes with no tool calls";
+      return "model finishes without tools";
     case "ModelErrorsOrAborts":
       return "provider error or abort";
-    case "ModelProposesCall":
-      return "model proposes tool call";
+    case "ModelTruncates":
+      return "response hit length limit";
+    case "FailTruncatedCalls":
+      return "fail calls without executing";
+    case "ModelProposesBatch":
+      return "model proposes tool batch";
+    case "PrepareNextCall":
+      return "prepare next call";
     case "ExtensionRewritesCall":
       return "extension rewrites arguments";
     case "GateAllows":
-      return "gate allows call";
+      return to.phase === "execute_parallel"
+        ? "gate allows last call"
+        : "gate allows call (more in batch)";
     case "GateDenies":
-      return "gate denies write [read-only]";
-    case "ExecuteAllowed":
-      return "run tool with allow proof";
+      if (to.phase === "prepare") return "gate denies write (more in batch)";
+      if (to.phase === "execute_parallel") return "gate denies write (run allowed)";
+      return "gate denies all calls";
+    case "ExecuteParallelStep":
+      return to.phase === "record_turn"
+        ? "parallel batch finishes"
+        : null;
     case "RecordTurnSuccess":
-      return "advance counters [reset patience]";
+      return "turn succeeded";
     case "RecordTurnFailure":
-      return "advance counters [increment patience]";
+      return "turn failed or denied";
     case "Done":
       return null;
     default:

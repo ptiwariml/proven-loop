@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pele pele-flowchart" viewBox="0 0 1542 1283" width="1542" height="1283" style="max-width:100%;height:auto;--_bg:var(--pele-bg,#fff);--_fg:var(--pele-fg,#1f1f1f);--_m:var(--pele-muted,#6e6e6e);--_l:var(--pele-line,#1f1f1f);--_s:var(--pele-surface,#f3f3f3);--_a:var(--pele-surface-alt,#e6e6e6);--_b:var(--pele-border,#8a8a8a);--_c:var(--pele-accent,#5b7bd5);color:var(--_fg);--_r:var(--pele-radius,4px);--_tw:var(--pele-title-weight,bold);--_fm:var(--pele-font-mono,monospace);font:16px sans-serif;letter-spacing:normal;word-spacing:normal;text-transform:none;direction:ltr;font-family:var(--pele-font,sans-serif)" fill="var(--_fg)" role="graphics-document document" aria-roledescription="flowchart"><style>.pele {
+  --pele-bg: #ffffff;
+  --pele-fg: #1c1c1c;
+  --pele-muted: #656565;
+  --pele-line: #808080;
+  --pele-surface: #fcfcfc;
+  --pele-surface-alt: #f1f1f1;
+  --pele-border: #c9c9c9;
+}
+.pele .blue rect { fill: #c3e0ff; }
+.pele .orange rect { fill: #f0d3bf; }
+.pele .purple rect { fill: #e3d5ff; }
+.pele .yellow rect { fill: #f0dcbf; }
+.pele .teal rect { fill: #bfe3df; }
+.pele .tan rect { fill: #e5d9ce; }
+.pele .pink rect { fill: #ffcbe6; }
+.pele .breaks rect {
+  fill: #ffecee !important;
+  stroke: #e72e3b !important;
+  stroke-width: 2.5px !important;
+}
+.pele .breaks text {
+  fill: #cd2834 !important;
+}
+.pele .mayBreak rect {
+  fill: #fff3e6 !important;
+  stroke: #e8730c !important;
+  stroke-width: 2.5px !important;
+}
+.pele .mayBreak text {
+  fill: #b85a06 !important;
+}
+.pele .bugPath rect {
+  stroke: #1680f3 !important;
+  stroke-width: 2.5px !important;
+}
+.pele .repeats rect {
+  stroke: #9b35d6 !important;
+  stroke-width: 2.5px !important;
+  stroke-dasharray: 6 3;
+}
+.pele .target rect, .pele .target polygon, .pele .target circle {
+  fill: #e8f2ff !important;
+  stroke: #1680f3 !important;
+  stroke-width: 2.5px !important;
+}
+.pele .target text { fill: #0d4ea6 !important; }
+.pele .goalRoot rect, .pele .goalRoot polygon, .pele .goalRoot circle {
+  fill: #e8f2ff !important;
+  stroke: #1680f3 !important;
+  stroke-width: 2px !important;
+}
+.pele .goalRoot text { fill: #0d4ea6 !important; }
+.pele .subRoot rect, .pele .subRoot polygon, .pele .subRoot circle {
+  fill: #eef2ff !important;
+  stroke: #6366f1 !important;
+  stroke-width: 2px !important;
+}
+.pele .subRoot text { fill: #3730a3 !important; }
+.pele .termRoot rect, .pele .termRoot polygon, .pele .termRoot circle {
+  fill: #f0fdfa !important;
+  stroke: #0d9488 !important;
+  stroke-width: 2px !important;
+}
+.pele .termRoot text { fill: #115e59 !important; }
+.pele .closed rect, .pele .closed polygon, .pele .closed circle {
+  fill: #e9f7ef !important;
+  stroke: #229954 !important;
+  stroke-width: 1.5px !important;
+}
+.pele .closed text { fill: #145a32 !important; }
+.pele .folded rect, .pele .folded polygon, .pele .folded circle {
+  fill: #f3ecff !important;
+  stroke: #8b5cf6 !important;
+  stroke-width: 1.5px !important;
+}
+.pele .folded text { fill: #5b21b6 !important; }
+.pele .stub rect, .pele .stub polygon, .pele .stub circle {
+  fill: #f4f4f5 !important;
+  stroke: #71717a !important;
+  stroke-width: 1.5px !important;
+  stroke-dasharray: 5 3;
+}
+.pele .stub text { fill: #52525b !important; }
+.pele .note rect, .pele .note polygon, .pele .note circle {
+  fill: #fafafa !important;
+  stroke: #d4d4d8 !important;
+  stroke-width: 1px !important;
+}
+.pele .note text { fill: #52525b !important; }
+.pele .doubtPath rect, .pele .doubtPath polygon, .pele .doubtPath circle {
+  stroke: #e72e3b !important;
+  stroke-width: 2.5px !important;
+}
+.pele .open rect, .pele .open polygon, .pele .open circle,
+.pele .axiom rect, .pele .axiom polygon, .pele .axiom circle,
+.pele .restsOn rect, .pele .restsOn polygon, .pele .restsOn circle {
+  fill: #fff3e6 !important;
+  stroke: #e8730c !important;
+  stroke-width: 2.5px !important;
+}
+.pele .open text, .pele .axiom text, .pele .restsOn text {
+  fill: #b85a06 !important;
+}
+.pele .sorry rect, .pele .sorry polygon, .pele .sorry circle,
+.pele .error rect, .pele .error polygon, .pele .error circle,
+.pele .native rect, .pele .native polygon, .pele .native circle {
+  fill: #ffecee !important;
+  stroke: #e72e3b !important;
+  stroke-width: 2.5px !important;
+}
+.pele .sorry text, .pele .error text, .pele .native text {
+  fill: #cd2834 !important;
+}
+@media (prefers-color-scheme: dark) {
+  .pele {
+    --pele-bg: #1f1f1f;
+    --pele-fg: #f5f5f5;
+    --pele-muted: #acacac;
+    --pele-line: #939393;
+    --pele-surface: #121212;
+    --pele-surface-alt: #2c2c2c;
+    --pele-border: #4e4e4e;
+  }
+  .pele .blue rect { fill: #1b3857; }
+  .pele .orange rect { fill: #573117; }
+  .pele .purple rect { fill: #3c2e57; }
+  .pele .yellow rect { fill: #573d17; }
+  .pele .teal rect { fill: #174641; }
+  .pele .tan rect { fill: #3d3127; }
+  .pele .pink rect { fill: #57233e; }
+  .pele .breaks rect {
+    fill: #2e2021 !important;
+    stroke: #cf2b35 !important;
+  }
+  .pele .breaks text {
+    fill: #ff6463 !important;
+  }
+  .pele .mayBreak rect {
+    fill: #2e2619 !important;
+    stroke: #d0700f !important;
+  }
+  .pele .mayBreak text {
+    fill: #ffa257 !important;
+  }
+  .pele .bugPath rect {
+    stroke: #116dd2 !important;
+  }
+  .pele .repeats rect {
+    stroke: #9a3fcf !important;
+  }
+  .pele .target rect, .pele .target polygon, .pele .target circle {
+    fill: #172d47 !important;
+    stroke: #4c9aff !important;
+  }
+  .pele .target text { fill: #9cc9ff !important; }
+  .pele .goalRoot rect, .pele .goalRoot polygon, .pele .goalRoot circle {
+    fill: #172d47 !important;
+    stroke: #4c9aff !important;
+  }
+  .pele .goalRoot text { fill: #9cc9ff !important; }
+  .pele .subRoot rect, .pele .subRoot polygon, .pele .subRoot circle {
+    fill: #1e1b4b !important;
+    stroke: #818cf8 !important;
+  }
+  .pele .subRoot text { fill: #c7d2fe !important; }
+  .pele .termRoot rect, .pele .termRoot polygon, .pele .termRoot circle {
+    fill: #134e4a !important;
+    stroke: #2dd4bf !important;
+  }
+  .pele .termRoot text { fill: #99f6e4 !important; }
+  .pele .closed rect, .pele .closed polygon, .pele .closed circle {
+    fill: #153323 !important;
+    stroke: #34d399 !important;
+  }
+  .pele .closed text { fill: #86efac !important; }
+  .pele .folded rect, .pele .folded polygon, .pele .folded circle {
+    fill: #2c1f4a !important;
+    stroke: #a78bfa !important;
+  }
+  .pele .folded text { fill: #ddd6fe !important; }
+  .pele .stub rect, .pele .stub polygon, .pele .stub circle {
+    fill: #27272a !important;
+    stroke: #a1a1aa !important;
+  }
+  .pele .stub text { fill: #d4d4d8 !important; }
+  .pele .note rect, .pele .note polygon, .pele .note circle {
+    fill: #262626 !important;
+    stroke: #52525b !important;
+  }
+  .pele .note text { fill: #d4d4d8 !important; }
+  .pele .doubtPath rect, .pele .doubtPath polygon, .pele .doubtPath circle {
+    stroke: #cf2b35 !important;
+  }
+  .pele .open rect, .pele .open polygon, .pele .open circle,
+  .pele .axiom rect, .pele .axiom polygon, .pele .axiom circle,
+  .pele .restsOn rect, .pele .restsOn polygon, .pele .restsOn circle {
+    fill: #2e2619 !important;
+    stroke: #d0700f !important;
+  }
+  .pele .open text, .pele .axiom text, .pele .restsOn text {
+    fill: #ffa257 !important;
+  }
+  .pele .sorry rect, .pele .sorry polygon, .pele .sorry circle,
+  .pele .error rect, .pele .error polygon, .pele .error circle,
+  .pele .native rect, .pele .native polygon, .pele .native circle {
+    fill: #2e2021 !important;
+    stroke: #cf2b35 !important;
+  }
+  .pele .sorry text, .pele .error text, .pele .native text {
+    fill: #ff6463 !important;
+  }
+}</style><text class="pele-title" font-weight="var(--_tw)" text-anchor="middle" xml:space="preserve"><tspan x="771" y="25.6">runStopTurns_stops_within_maxSteps - proof</tspan></text><g class="pele-clusters"><g class="pele-cluster" data-id="lg"><rect x="732.56" y="44" width="266.7" height="108" fill="var(--_a)" fill-opacity="0.5" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-cluster-label" fill="var(--_m)" x="773.25" y="69.6" text-anchor="middle">Legend</text></g></g><g class="pele-edges" fill="none" stroke="var(--_l)" stroke-linecap="round"><g class="pele-edge" data-id="L_b0_b1_0"><path d="M508.98,152C508.98,162.25 438.95,162.25 438.95,172.5L438.95,249.5"/><path class="pele-marker" d="M438.95,256.5L435.59,248.5L442.31,248.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b0_b2_0"><path d="M640.56,152C640.56,162.25 710.58,162.25 710.58,172.5L710.58,218"/><path class="pele-marker" d="M710.58,225L707.22,217L713.94,217Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b2_b3_0"><path d="M646.77,459C646.77,464.13 280.77,474.38 280.77,479.5L280.77,525"/><path class="pele-marker" d="M280.77,532L277.41,524L284.13,524Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b3_b4_0"><path d="M214.93,640C214.93,670 124.71,670 124.71,700L124.71,706"/><path class="pele-marker" d="M124.71,713L121.35,705L128.07,705Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b3_b5_0"><path d="M346.61,640C346.61,650.25 436.82,650.25 436.82,660.5L436.82,727"/><path class="pele-marker" d="M436.82,734L433.46,726L440.18,726Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b2_b6_0"><path d="M774.4,459C774.4,465.99 1014.8,472.51 1014.8,479.5L1014.8,535.5"/><path class="pele-marker" d="M1014.8,542.5L1011.44,534.5L1018.16,534.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b6_b7_0"><path d="M954.76,629.5C954.76,706 733.15,706 733.15,782.5L733.15,788.5"/><path class="pele-marker" d="M733.15,795.5L729.79,787.5L736.51,787.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b7_b8_0"><path d="M684.22,843.5C684.22,895 612.44,895 612.44,946.5L612.44,992"/><path class="pele-marker" d="M612.44,999L609.08,991L615.8,991Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b7_b9_0"><path d="M782.08,843.5C782.08,895 853.86,895 853.86,946.5L853.86,992"/><path class="pele-marker" d="M853.86,999L850.5,991L857.22,991Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b6_b10_0"><path d="M1074.85,629.5C1074.85,645 1280.46,645 1280.46,660.5L1280.46,779.5"/><path class="pele-marker" d="M1280.46,786.5L1277.1,778.5L1283.82,778.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b10_b11_0"><path d="M1257.53,852.5C1257.53,919.25 1143.74,919.25 1143.74,986L1143.74,992"/><path class="pele-marker" d="M1143.74,999L1140.38,991L1147.1,991Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_b10_b12_0"><path d="M1303.38,852.5C1303.38,899.5 1417.17,899.5 1417.17,946.5L1417.17,992"/><path class="pele-marker" d="M1417.17,999L1413.81,991L1420.53,991Z" fill="var(--_l)" stroke="none"/></g></g><g class="pele-edge-labels" font-size="14"><g class="pele-edge-label" data-id="L_b0_b1_0"><rect x="404.61" y="174.5" width="68.68" height="21" rx="3" fill="var(--_bg)"/><text x="438.95" y="189.9" text-anchor="middle">Empty list</text></g><g class="pele-edge-label" data-id="L_b0_b2_0"><rect x="661.85" y="174.5" width="97.46" height="21" rx="3" fill="var(--_bg)"/><text x="710.58" y="189.9" text-anchor="middle">Non-empty list</text></g><g class="pele-edge-label" data-id="L_b2_b3_0"><rect x="259.65" y="481.5" width="42.23" height="21" rx="3" fill="var(--_bg)"/><text x="280.77" y="496.9" text-anchor="middle">some</text></g><g class="pele-edge-label" data-id="L_b3_b5_0"><rect x="415.71" y="662.5" width="42.23" height="21" rx="3" fill="var(--_bg)"/><text x="436.82" y="677.9" text-anchor="middle">some</text></g><g class="pele-edge-label" data-id="L_b2_b6_0"><rect x="995.24" y="481.5" width="39.14" height="21" rx="3" fill="var(--_bg)"/><text x="1014.8" y="496.9" text-anchor="middle">none</text></g><g class="pele-edge-label" data-id="L_b7_b8_0"><rect x="580.03" y="948.5" width="64.81" height="21" rx="3" fill="var(--_bg)"/><text x="612.44" y="963.9" text-anchor="middle">Left case</text></g><g class="pele-edge-label" data-id="L_b7_b9_0"><rect x="816.8" y="948.5" width="74.14" height="21" rx="3" fill="var(--_bg)"/><text x="853.86" y="963.9" text-anchor="middle">Right case</text></g><g class="pele-edge-label" data-id="L_b6_b10_0"><rect x="1260.89" y="662.5" width="39.14" height="21" rx="3" fill="var(--_bg)"/><text x="1280.46" y="677.9" text-anchor="middle">none</text></g><g class="pele-edge-label" data-id="L_b10_b12_0"><rect x="1397.6" y="948.5" width="39.14" height="21" rx="3" fill="var(--_bg)"/><text x="1417.17" y="963.9" text-anchor="middle">none</text></g></g><g class="pele-nodes"><g class="pele-node pele-shape-rounded goalRoot" data-id="b0" transform="translate(574.77,119)"><rect x="-117.79" y="-33" width="235.58" height="66" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e8f2ff;stroke:#1680f3;stroke-width:2px;"/><text class="pele-label" style="fill:#0d4ea6;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.9">∃ reason, (runStopTurns cfg</tspan><tspan x="0" y="16.1">c turns).snd = some reason</tspan></text></g><g class="pele-node pele-shape-rounded closed" data-id="b1" transform="translate(438.95,342)"><rect x="-115.82" y="-85.5" width="231.63" height="171" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-57.4">+ hLen : [].length &gt;</tspan><tspan x="0" y="-36.4">cfg.maxSteps - c.steps</tspan><tspan x="0" y="-15.4">∃ reason, (List.foldl</tspan><tspan x="0" y="5.6">(foldStopTurn cfg) (c, none)</tspan><tspan x="0" y="26.6">[]).snd =…</tspan><tspan x="0" y="47.6">────────</tspan><tspan x="0" y="68.6">Proven</tspan></text></g><g class="pele-node pele-shape-rect" data-id="b2" transform="translate(710.58,342)"><rect x="-115.82" y="-117" width="231.63" height="234" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-88.9">+ t : Nat × TurnOutcome</tspan><tspan x="0" y="-67.9">+ ts : List (Nat ×</tspan><tspan x="0" y="-46.9">TurnOutcome)</tspan><tspan x="0" y="-25.9">+ ih : ∀ (c : LoopCounters),</tspan><tspan x="0" y="-4.9">ts.length &gt; cfg.maxSteps -</tspan><tspan x="0" y="16.1">c.steps…</tspan><tspan x="0" y="37.1">∃ reason, (List.foldl</tspan><tspan x="0" y="58.1">(foldStopTurn cfg) (c, none)</tspan><tspan x="0" y="79.1">(t…</tspan><tspan x="0" y="100.1">+1 more assumption</tspan></text></g><g class="pele-node pele-shape-rect" data-id="b3" transform="translate(280.77,586)"><rect x="-117.84" y="-54" width="235.68" height="108" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-25.9">+ reason : LoopStopReason</tspan><tspan x="0" y="-4.9">+ hCheck : (stopStep cfg c</tspan><tspan x="0" y="16.1">(StopEvent.beforeTurn</tspan><tspan x="0" y="37.1">t.fst)).snd =…</tspan></text></g><g class="pele-node pele-shape-rounded closed" data-id="b4" transform="translate(124.71,819.5)"><rect x="-116.71" y="-106.5" width="233.42" height="213" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-78.4">stopStep cfg c</tspan><tspan x="0" y="-57.4">(StopEvent.beforeTurn t.fst)</tspan><tspan x="0" y="-36.4">= ((stopStep cfg c…</tspan><tspan x="0" y="-15.4">+ c1 : LoopCounters</tspan><tspan x="0" y="5.6">+ hPair : stopStep cfg c</tspan><tspan x="0" y="26.6">(StopEvent.beforeTurn t.fst)</tspan><tspan x="0" y="47.6">= (c1…</tspan><tspan x="0" y="68.6">────────</tspan><tspan x="0" y="89.6">Proven</tspan></text></g><g class="pele-node pele-shape-rounded closed" data-id="b5" transform="translate(436.82,819.5)"><rect x="-155.4" y="-85.5" width="310.8" height="171" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-57.4">+ hEq : stopStep cfg c</tspan><tspan x="0" y="-36.4">(StopEvent.beforeTurn t.fst)</tspan><tspan x="0" y="-15.4">=…</tspan><tspan x="0" y="5.6">────────</tspan><tspan x="0" y="26.6">uses</tspan><tspan x="0" y="47.6">foldl_foldStopTurn_preserves_stopped</tspan><tspan x="0" y="68.6">Proven</tspan></text></g><g class="pele-node pele-shape-rect" data-id="b6" transform="translate(1014.8,586)"><rect x="-112.05" y="-43.5" width="224.1" height="87" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-15.4">+ hCheck : (stopStep cfg c</tspan><tspan x="0" y="5.6">(StopEvent.beforeTurn</tspan><tspan x="0" y="26.6">t.fst)).snd =…</tspan></text></g><g class="pele-node pele-shape-rect" data-id="b7" transform="translate(733.15,819.5)"><rect x="-100.93" y="-24" width="201.86" height="48" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="5.6" text-anchor="middle">c.steps &lt; cfg.maxSteps</text></g><g class="pele-node pele-shape-rounded closed" data-id="b8" transform="translate(612.44,1053)"><rect x="-68.26" y="-54" width="136.51" height="108" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-25.9">+ h : c.steps &lt;</tspan><tspan x="0" y="-4.9">cfg.maxSteps</tspan><tspan x="0" y="16.1">────────</tspan><tspan x="0" y="37.1">Proven</tspan></text></g><g class="pele-node pele-shape-rounded closed" data-id="b9" transform="translate(853.86,1137)"><rect x="-133.17" y="-138" width="266.34" height="276" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-109.9">+ hGe : c.steps ≥</tspan><tspan x="0" y="-88.9">cfg.maxSteps</tspan><tspan x="0" y="-67.9">+ hCheck : some</tspan><tspan x="0" y="-46.9">(LoopStopReason.maxSteps</tspan><tspan x="0" y="-25.9">cfg.maxSteps) = none</tspan><tspan x="0" y="-4.9">+ hFire : (stopStep cfg c</tspan><tspan x="0" y="16.1">(StopEvent.beforeTurn</tspan><tspan x="0" y="37.1">t.fst)).snd =…</tspan><tspan x="0" y="58.1">────────</tspan><tspan x="0" y="79.1">uses</tspan><tspan x="0" y="100.1">stopStep_beforeTurn_maxSteps</tspan><tspan x="0" y="121.1">Proven</tspan></text></g><g class="pele-node pele-shape-rect" data-id="b10" transform="translate(1280.46,819.5)"><rect x="-74.93" y="-33" width="149.86" height="66" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.9">+ hLt : c.steps &lt;</tspan><tspan x="0" y="16.1">cfg.maxSteps</tspan></text></g><g class="pele-node pele-shape-rounded closed" data-id="b11" transform="translate(1143.74,1105.5)"><rect x="-116.71" y="-106.5" width="233.42" height="213" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-78.4">stopStep cfg c</tspan><tspan x="0" y="-57.4">(StopEvent.beforeTurn t.fst)</tspan><tspan x="0" y="-36.4">= ((stopStep cfg c…</tspan><tspan x="0" y="-15.4">+ c1 : LoopCounters</tspan><tspan x="0" y="5.6">+ hPair : stopStep cfg c</tspan><tspan x="0" y="26.6">(StopEvent.beforeTurn t.fst)</tspan><tspan x="0" y="47.6">= (c1…</tspan><tspan x="0" y="68.6">────────</tspan><tspan x="0" y="89.6">Proven</tspan></text></g><g class="pele-node pele-shape-rounded closed" data-id="b12" transform="translate(1417.17,1116)"><rect x="-116.71" y="-117" width="233.42" height="234" rx="12" fill="var(--_s)" stroke="var(--_b)" style="fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-88.9">+ hEq : stopStep cfg c</tspan><tspan x="0" y="-67.9">(StopEvent.beforeTurn t.fst)</tspan><tspan x="0" y="-46.9">=…</tspan><tspan x="0" y="-25.9">+ hLen : ts.length + 1 &gt;</tspan><tspan x="0" y="-4.9">cfg.maxSteps - c.steps</tspan><tspan x="0" y="16.1">+ hAfter : stopStep cfg</tspan><tspan x="0" y="37.1">(stopStep cfg c</tspan><tspan x="0" y="58.1">(StopEvent.beforeTurn…</tspan><tspan x="0" y="79.1">────────</tspan><tspan x="0" y="100.1">Proven</tspan></text></g><g class="pele-node pele-shape-rect goalRoot" data-id="lg0" transform="translate(802.57,108)"><rect x="-50.01" y="-24" width="100.02" height="48" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#e8f2ff;stroke:#1680f3;stroke-width:2px;"/><text class="pele-label" style="fill:#0d4ea6;" x="0" y="5.6" text-anchor="middle">Theorem</text></g><g class="pele-node pele-shape-rect closed" data-id="lg1" transform="translate(935.92,108)"><rect x="-43.34" y="-24" width="86.69" height="48" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#e9f7ef;stroke:#229954;stroke-width:1.5px;"/><text class="pele-label" style="fill:#145a32;" x="0" y="5.6" text-anchor="middle">Proven</text></g></g></svg>

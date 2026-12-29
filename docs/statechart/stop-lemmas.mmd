@@ -1,0 +1,20 @@
+---
+title: "runStopTurns_stops_within_maxSteps - lemmas"
+---
+flowchart TD
+  n0("Any sequence of more than cfg.maxSteps - c.steps turns driven…<br/>runStopTurns_stops_within_maxSteps")
+  n1["When maxSteps #62; 0 and c.steps #62;= cfg.maxSteps, checkStop fires…<br/>checkStop_maxSteps_fires"]
+  n2["Once c.steps ≥ cfg.maxSteps (with cfg.maxSteps #62; 0), stopStep…<br/>stopStep_beforeTurn_maxSteps"]
+  n3["foldl_foldStopTurn_preserves_stopped"]
+  n0 --> n2
+  n0 --> n3
+  n2 --> n1
+  subgraph lg ["Legend"]
+    lg0["Theorem"]
+    lg1["Arrows mean uses"]
+  end
+  classDef target fill:#e8f2ff,stroke:#1680f3,stroke-width:2.5px,color:#0d4ea6
+  classDef note fill:#fafafa,stroke:#d4d4d8,stroke-width:1px,color:#52525b
+  class n0 target
+  class lg0 target
+  class lg1 note

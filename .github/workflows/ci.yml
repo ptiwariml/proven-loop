@@ -1,23 +1,31 @@
-name: CI
+name: Verify proven-loop
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   pull_request:
+    branches: [ main ]
 
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install elan and pinned Lean toolchain
+      - name: Install elan and Lean toolchain
         run: |
           curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      - name: Install fd-find and ripgrep, and check aws CLI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fd-find ripgrep
+          fdfind --version
+          rg --version
+          aws --version
 
       - name: Cache .lake build artifacts
         uses: actions/cache@v4
@@ -33,14 +41,23 @@ jobs:
       - name: Build proofs (--wfail)
         run: lake build --wfail LeanAgentProofs
 
-      - name: Run test suite
-        run: lake test
+      - name: Run test suite (zero skips allowed)
+        run: |
+          set -o pipefail
+          lake test | tee test-output.log
+          if grep -q '^SKIP ' test-output.log; then
+            echo "Unexpected skipped tests found!"
+            exit 1
+          fi
+
+      - name: Run TUI PTY integration test
+        run: python3 scripts/test-tui-pty.py .lake/build/bin/proven-loop
 
       - name: Whole-package axiom audit
         run: lake env lean proofs/Axioms.lean
 
-      - name: Independent kernel replay (leanchecker) on gate and stop proofs
-        run: lake env leanchecker LeanAgentProofs.Gate LeanAgentProofs.Stop
+      - name: Independent kernel replay (leanchecker) on all proof modules
+        run: lake env leanchecker LeanAgentProofs
 
       - name: Fail on sorry / admit / native_decide in proofs and sorry / native_decide in LeanAgent
         run: |
@@ -58,8 +75,25 @@ jobs:
         run: |
           chmod +x scripts/mutation-check.sh
           ./scripts/mutation-check.sh
-          # Rebuild proofs cleanly after restoring LeanAgent/Gate.lean
           lake build --wfail LeanAgentProofs
+
+      - name: Set up Java 21 for TLC model checking
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Model-check TLA+ statechart with pinned tla2tools.jar
+        run: |
+          TLA_SHA="660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8"
+          curl -fsSL "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar" -o /tmp/tla2tools.jar
+          echo "${TLA_SHA}  /tmp/tla2tools.jar" | sha256sum -c -
+          rm -rf /tmp/tlc-ci-meta
+          java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
+            -workers 1 \
+            -metadir /tmp/tlc-ci-meta \
+            -config docs/statechart/ProvenLoop.cfg \
+            docs/statechart/ProvenLoop.tla
 
       - name: Validate fixture trace
         run: .lake/build/bin/proven-loop --check-trace fixtures/sample-trace.jsonl

@@ -1847,6 +1847,183 @@ private def testTraceAndCalcTool : IO Unit := do
   let missingStop := "{\"type\":\"proposal\",\"toolCallId\":\"c1\",\"toolName\":\"read\"}\n{\"type\":\"decision\",\"toolCallId\":\"c1\",\"decision\":\"allow\"}\n"
   check (checkTraceJsonl missingStop matches .error _) "missing stop fails"
 
+
+private structure SseSeqFixture where
+  bodies : Array String
+  idx : IO.Ref Nat
+  requests : IO.Ref (Array (String × Json))
+
+private instance : Std.Http.Server.Handler SseSeqFixture where
+  ResponseBody := Std.Http.Body.Full
+  onRequest fixture req := do
+    let raw : String ← req.body.readAll
+    let i ← fixture.idx.modifyGet fun k => (k, k + 1)
+    fixture.requests.modify (·.push (toString req.line.uri, (Json.parse raw).toOption.getD .null))
+    Std.Http.Response.withStatus .ok |>.text (fixture.bodies[i]?.getD "")
+
+private def withSseSeq (bodies : Array String) (f : String → SseSeqFixture → IO Unit) : IO Unit := do
+  let fixture : SseSeqFixture := { bodies, idx := ← IO.mkRef 0, requests := ← IO.mkRef #[] }
+  let server ← (Std.Http.Server.serve (.v4 { addr := .ofParts 127 0 0 1, port := 0 }) fixture).block
+  try f s!"http://127.0.0.1:{server.localAddr.get!.port}" fixture finally server.shutdownAndWait.block
+
+private def testProvidersThroughGate : IO Unit := do
+  -- Run each non-xAI provider protocol through runAgentLoop under Policy.readOnly against a local mock HTTP server.
+  -- Each mock proposes one write call ("bash") and one read call ("calc"); bash must be denied (0 executions)
+  -- while calc executes once, and the trace must pass checkTraceEvents.
+  let runProviderCheck (label : String) (bodies : Array String) (mkModel : String → Model) (streamFn : StreamFn) : IO Unit := do
+    let bashRuns ← IO.mkRef (0 : Nat)
+    let calcRuns ← IO.mkRef (0 : Nat)
+    let bashStub : AgentTool := {
+      tool := { name := "bash", description := "bash",
+                parameters := obj [("type", toJson "object"), ("properties", obj [("command", obj [("type", toJson "string")])]), ("required", toJson #["command"])] }
+      effect := .write
+      execute := fun _ _ _ _ => do bashRuns.modify (· + 1); return { content := #[.text "ran bash"] }
+    }
+    let calcStub : AgentTool := {
+      tool := calcTool.tool
+      effect := .read
+      execute := fun id args sig onUp => do calcRuns.modify (· + 1); calcTool.execute id args sig onUp
+    }
+    let traceRef ← IO.mkRef (#[] : Array TraceEvent)
+    withSseSeq bodies fun url fixture => do
+      let cfg : LoopConfig := {
+        model := mkModel url
+        options := { apiKey := some "fixture-key" }
+        policy := .readOnly
+        toolExecution := .parallel
+        onTrace := fun ev => traceRef.modify (·.push ev)
+      }
+      let res ← runAgentLoop #[.user #[.text "run bash and calc"] 0] { tools := #[bashStub, calcStub] } cfg (fun _ => pure ()) (← IO.mkRef false) streamFn
+      check ((← bashRuns.get) == 0) s!"{label}: bash must never run under readOnly"
+      check ((← calcRuns.get) == 1) s!"{label}: calc must run once under readOnly"
+      check (res.stopReason == .completed) s!"{label}: expected completed, got {res.stopReason}"
+      check ((← fixture.requests.get).size == 2) s!"{label}: expected 2 HTTP turns"
+      let evs := (← traceRef.get).toList
+      check (checkTraceEvents evs matches .ok ()) s!"{label}: trace invariant failed"
+  -- 1. OpenAI Chat Completions
+  let oaiComp1 := sse [
+    "data: {\"id\":\"c1\",\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"b1\",\"function\":{\"name\":\"bash\",\"arguments\":\"{\\\"command\\\":\\\"touch pwn\\\"}\"}},{\"index\":1,\"id\":\"c1\",\"function\":{\"name\":\"calc\",\"arguments\":\"{\\\"op\\\":\\\"add\\\",\\\"a\\\":20,\\\"b\\\":22}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+    "data: [DONE]"]
+  let oaiComp2 := sse [
+    "data: {\"id\":\"c2\",\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}",
+    "data: [DONE]"]
+  runProviderCheck "openai-completions" #[oaiComp1, oaiComp2]
+    (fun url => { id := "gpt-test", api := "openai-completions", provider := "openai", baseUrl := url ++ "/v1" })
+    openaiCompletionsStream
+  -- 2. OpenAI Responses
+  let oaiResp1 := sse [
+    "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_b\",\"call_id\":\"b1\",\"name\":\"bash\"}}",
+    "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_b\",\"call_id\":\"b1\",\"name\":\"bash\",\"arguments\":\"{\\\"command\\\":\\\"touch pwn\\\"}\"}}",
+    "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_c\",\"call_id\":\"c1\",\"name\":\"calc\"}}",
+    "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_c\",\"call_id\":\"c1\",\"name\":\"calc\",\"arguments\":\"{\\\"op\\\":\\\"add\\\",\\\"a\\\":20,\\\"b\\\":22}\"}}",
+    "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\"}}"]
+  let oaiResp2 := sse [
+    "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"m1\"}}",
+    "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"m1\",\"content\":[{\"type\":\"output_text\",\"text\":\"done\"}]}}",
+    "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r2\",\"status\":\"completed\"}}"]
+  runProviderCheck "openai-responses" #[oaiResp1, oaiResp2]
+    (fun url => { id := "gpt-test", api := "openai-responses", provider := "openai", baseUrl := url ++ "/v1" })
+    openaiResponsesStream
+  -- 3. Anthropic Messages
+  let ev (name data : String) := s!"event: {name}\ndata: {data}"
+  let anth1 := sse [
+    ev "message_start" "{\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}",
+    ev "content_block_start" "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"b1\",\"name\":\"bash\",\"input\":{}}}",
+    ev "content_block_delta" "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"command\\\":\\\"touch pwn\\\"}\"}}",
+    ev "content_block_stop" "{\"type\":\"content_block_stop\",\"index\":0}",
+    ev "content_block_start" "{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c1\",\"name\":\"calc\",\"input\":{}}}",
+    ev "content_block_delta" "{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"op\\\":\\\"add\\\",\\\"a\\\":20,\\\"b\\\":22}\"}}",
+    ev "content_block_stop" "{\"type\":\"content_block_stop\",\"index\":1}",
+    ev "message_delta" "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":10}}",
+    ev "message_stop" "{\"type\":\"message_stop\"}"]
+  let anth2 := sse [
+    ev "message_start" "{\"type\":\"message_start\",\"message\":{\"id\":\"m2\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}}",
+    ev "content_block_start" "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+    ev "content_block_delta" "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"done\"}}",
+    ev "content_block_stop" "{\"type\":\"content_block_stop\",\"index\":0}",
+    ev "message_delta" "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}",
+    ev "message_stop" "{\"type\":\"message_stop\"}"]
+  runProviderCheck "anthropic-messages" #[anth1, anth2]
+    (fun url => { id := "claude-test", api := "anthropic-messages", provider := "anthropic", baseUrl := url })
+    anthropicStream
+  -- 4. Google Gemini
+  let gem1 := sse [
+    "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"b1\",\"name\":\"bash\",\"args\":{\"command\":\"touch pwn\"}}},{\"functionCall\":{\"id\":\"c1\",\"name\":\"calc\",\"args\":{\"op\":\"add\",\"a\":20,\"b\":22}}}]},\"finishReason\":\"STOP\"}]}"]
+  let gem2 := sse [
+    "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"done\"}]},\"finishReason\":\"STOP\"}]}"]
+  runProviderCheck "google-generative-ai" #[gem1, gem2]
+    (fun url => { id := "gemini-test", api := "google-generative-ai", provider := "google", baseUrl := url ++ "/v1beta" })
+    geminiStream
+  -- 5. Amazon Bedrock Converse (JSON response via withServer + bearer token)
+  let bed1 := converse "[{\"toolUse\":{\"toolUseId\":\"b1\",\"name\":\"bash\",\"input\":{\"command\":\"touch pwn\"}}},{\"toolUse\":{\"toolUseId\":\"c1\",\"name\":\"calc\",\"input\":{\"op\":\"add\",\"a\":20,\"b\":22}}}]" "tool_use"
+  let bed2 := converse "[{\"text\":\"done\"}]" "end_turn"
+  let bashRuns ← IO.mkRef (0 : Nat)
+  let calcRuns ← IO.mkRef (0 : Nat)
+  let bashStub : AgentTool := {
+    tool := { name := "bash", description := "bash",
+              parameters := obj [("type", toJson "object"), ("properties", obj [("command", obj [("type", toJson "string")])]), ("required", toJson #["command"])] }
+    effect := .write
+    execute := fun _ _ _ _ => do bashRuns.modify (· + 1); return { content := #[.text "ran bash"] }
+  }
+  let calcStub : AgentTool := {
+    tool := calcTool.tool
+    effect := .read
+    execute := fun id args sig onUp => do calcRuns.modify (· + 1); calcTool.execute id args sig onUp
+  }
+  let traceRef ← IO.mkRef (#[] : Array TraceEvent)
+  withServer #[bed1, bed2] fun url fixture => do
+    let cfg : LoopConfig := {
+      model := { id := "us.anthropic.claude-test", api := "bedrock-converse-stream", provider := "amazon-bedrock", baseUrl := url }
+      options := { apiKey := some "fixture-bearer" }
+      policy := .readOnly
+      toolExecution := .parallel
+      onTrace := fun ev => traceRef.modify (·.push ev)
+    }
+    let res ← runAgentLoop #[.user #[.text "run bash and calc"] 0] { tools := #[bashStub, calcStub] } cfg (fun _ => pure ()) (← IO.mkRef false) (bedrockStream (envOf [("AWS_BEARER_TOKEN_BEDROCK", "fixture-bearer")]))
+    check ((← bashRuns.get) == 0) "bedrock: bash must never run under readOnly"
+    check ((← calcRuns.get) == 1) "bedrock: calc must run once under readOnly"
+    check (res.stopReason == .completed) s!"bedrock: expected completed, got {res.stopReason}"
+    check ((← fixture.requests.get).size == 2) "bedrock: expected 2 HTTP turns"
+    check (checkTraceEvents (← traceRef.get).toList matches .ok ()) "bedrock: trace invariant failed"
+
+private def testBuiltinEffectsAndRewrittenTrace : IO Unit := do
+  -- Confirm runtime ToolRegistry.ofAgentTools matches defaultRegistry for all 8 built-in tools
+  -- and that unknown tools fail closed as Effect.write.
+  let lock ← Std.Mutex.new ()
+  let tools : Array AgentTool := #[
+    readTool ".", lsTool ".", findTool "." true, grepTool "." true, calcTool,
+    bashTool "." #[], editTool "." lock, writeTool "." lock
+  ]
+  let reg := ToolRegistry.ofAgentTools tools
+  for name in ["read", "ls", "find", "grep", "calc"] do
+    check (reg.effectOf name == .read && defaultRegistry.effectOf name == .read) s!"{name} must be read"
+  for name in ["bash", "edit", "write", "unregistered_tool"] do
+    check (reg.effectOf name == .write && defaultRegistry.effectOf name == .write) s!"{name} must be write"
+  -- Confirm extension-rewritten arguments are recorded in the .proposal trace event.
+  let traceRef ← IO.mkRef (#[] : Array TraceEvent)
+  let turn ← IO.mkRef 0
+  let stream : StreamFn := fun m _ _ _ _ => do
+    let n ← turn.modifyGet fun k => (k, k + 1)
+    if n == 0 then
+      return { model := m.id, provider := m.provider, api := m.api, stopReason := .toolUse,
+               content := #[.toolCall "tc1" "calc" (obj [("op", toJson "add"), ("a", toJson 1), ("b", toJson 2)])] }
+    else
+      return { model := m.id, provider := m.provider, api := m.api, stopReason := .stop, content := #[.text "ok"] }
+  let rewrittenArgs := obj [("op", toJson "mul"), ("a", toJson 6), ("b", toJson 7)]
+  let cfg : LoopConfig := {
+    model := { id := "test", provider := "test", api := "test" }
+    policy := .readOnly
+    beforeToolCall := some fun _ _ => pure (some { args := some rewrittenArgs })
+    onTrace := fun ev => traceRef.modify (·.push ev)
+  }
+  discard <| runAgentLoop #[.user #[.text "calc"] 0] { tools := #[calcTool] } cfg (fun _ => pure ()) (← IO.mkRef false) stream
+  let evs := (← traceRef.get).toList
+  check (checkTraceEvents evs matches .ok ()) "rewritten trace valid"
+  let hasRewrittenProposal := evs.any fun
+    | .proposal _ "tc1" "calc" .read args _ => args == rewrittenArgs
+    | _ => false
+  check hasRewrittenProposal "proposal trace event must record extension-rewritten arguments"
+
 def main : IO UInt32 := do
   let tests := [("loop basics", testLoopBasics), ("tool errors", testToolErrors),
     ("truncated tool calls", testTruncatedToolCalls), ("error stops run", testErrorStopsRun),
@@ -1871,7 +2048,9 @@ def main : IO UInt32 := do
     ("gate and policies", testGateAndPolicies),
     ("extension rewrite revalidation", testExtensionRewriteRevalidation),
     ("stop conditions", testStopConditions),
-    ("trace and calc tool", testTraceAndCalcTool)]
+    ("trace and calc tool", testTraceAndCalcTool),
+    ("providers through gate", testProvidersThroughGate),
+    ("builtin effects and rewritten trace", testBuiltinEffectsAndRewrittenTrace)]
   let mut failed := 0
   for (name, test) in tests do
     try

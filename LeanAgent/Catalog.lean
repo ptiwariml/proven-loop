@@ -377,7 +377,7 @@ def parseCustomModels (doc : Json) (builtin : Array Model) :
           | some s => return some (k, ← resolveConfigValue s)
           | none => return none
       | _ => pure #[]
-    if baseUrl.isSome || !headers.isEmpty then overrides := overrides ++ [(id, { baseUrl, headers })]
+    if baseUrl.isSome || !headers.isEmpty then overrides := overrides ++ [(id, { baseUrl := baseUrl, headers := headers })]
     if let some key := (p.getObjValAs? String "apiKey").toOption then
       let resolved ← resolveConfigValue key
       unless resolved.isEmpty do keys := keys ++ [(id, resolved)]
