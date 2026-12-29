@@ -1,0 +1,41 @@
+---
+title: proven-loop agent control flow
+---
+stateDiagram-v2
+  state "Idle" as s0
+  state "Checking stop bounds" as s1
+  state "Waiting on model" as s2
+  state "Stopped: bound reached" as s3
+  state "Stopped: completed" as s4
+  state "Stopped: error or abort" as s5
+  state "Gating tool call" as s6
+  state "Re-gating rewritten call" as s7
+  state "Executing allowed call" as s8
+  state "Recording turn and trace" as s9
+  [*] --> s0
+  s0 --> s1: start run
+  s1 --> s2: within bounds
+  s1 --> s3: budget or wall time reached
+  s2 --> s4: model finishes with no tool calls
+  s2 --> s5: provider error or abort
+  s2 --> s6: model proposes tool call
+  s6 --> s7: extension rewrites arguments
+  s6 --> s8: gate allows call
+  s6 --> s9: gate denies write [read-only]
+  s7 --> s8: gate allows call
+  s8 --> s9: run tool with allow proof
+  s7 --> s9: gate denies write [read-only]
+  s9 --> s1: advance counters [increment patience]
+  s9 --> s1: advance counters [reset patience]
+  s1 --> s3: patience limit reached
+  s1 --> s3: max steps reached
+  class s0 tan
+  class s1 blue
+  class s2 blue
+  class s3 orange
+  class s4 orange
+  class s5 orange
+  class s6 purple
+  class s7 purple
+  class s8 teal
+  class s9 blue

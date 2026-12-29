@@ -3,9 +3,10 @@
 
 import LeanAgent.Stop
 
-/-! Machine-checked properties of the pure stop conditions (`LeanAgent.Stop`).
+/-! Machine-checked properties of the pure stop bookkeeping (`LeanAgent.Stop`).
 
-Every theorem here is stated directly over `checkStop`, `advanceCounters`, and `runBounded`. -/
+Every theorem here is stated directly over `checkStop`, `advanceCounters`, and `stopStep`
+(the exact per-turn transition called by `runLoop`). -/
 namespace LeanAgentProofs
 open LeanAgent
 
@@ -47,90 +48,155 @@ theorem advanceCounters_patience (c : LoopCounters) (tok cost elapsed : Nat) (fa
       if failed then c.consecutiveFailures + 1 else 0 := by
   rfl
 
-/-- Helper bound for `runBounded`: if `cfg.maxSteps > 0` and `c.steps ≤ cfg.maxSteps`, then
-the final step count never exceeds `cfg.maxSteps`. -/
-theorem runBounded_steps_le_maxSteps (cfg : StopConfig)
-    (step : LoopCounters → Option (Nat × Nat × Nat × Bool))
-    (fuel : Nat) (c : LoopCounters)
+/-- `stopStep` on `.afterTurn` always increments `steps` by exactly 1 and returns `none`. -/
+theorem stopStep_afterTurn_steps (cfg : StopConfig) (c : LoopCounters) (o : TurnOutcome) :
+    (stopStep cfg c (.afterTurn o)).1.steps = c.steps + 1 ∧
+      (stopStep cfg c (.afterTurn o)).2 = none := by
+  exact ⟨rfl, rfl⟩
+
+/-- `stopStep` on `.afterTurn` updates `consecutiveFailures` identically to `advanceCounters`. -/
+theorem stopStep_afterTurn_patience (cfg : StopConfig) (c : LoopCounters) (o : TurnOutcome) :
+    (stopStep cfg c (.afterTurn o)).1.consecutiveFailures =
+      if o.failed then c.consecutiveFailures + 1 else 0 := by
+  rfl
+
+/-- Once `c.steps ≥ cfg.maxSteps` (with `cfg.maxSteps > 0`), `stopStep` on `.beforeTurn`
+returns `some (.maxSteps cfg.maxSteps)` without incrementing `steps`. -/
+theorem stopStep_beforeTurn_maxSteps (cfg : StopConfig) (c : LoopCounters) (elapsedMs : Nat)
+    (hPos : cfg.maxSteps > 0) (hGe : c.steps ≥ cfg.maxSteps) :
+    (stopStep cfg c (.beforeTurn elapsedMs)).1.steps = c.steps ∧
+      (stopStep cfg c (.beforeTurn elapsedMs)).2 = some (.maxSteps cfg.maxSteps) := by
+  refine ⟨rfl, ?_⟩
+  unfold stopStep
+  exact checkStop_maxSteps_fires cfg { c with elapsedMs := elapsedMs } hPos hGe
+
+/-- Single-turn fold step over the shipped `stopStep` function: if already stopped, stays stopped;
+otherwise runs `.beforeTurn` and, if not stopped, runs `.afterTurn`. -/
+def foldStopTurn (cfg : StopConfig) (acc : LoopCounters × Option LoopStopReason)
+    (turn : Nat × TurnOutcome) : LoopCounters × Option LoopStopReason :=
+  match acc.2 with
+  | some _ => acc
+  | none =>
+    match stopStep cfg acc.1 (.beforeTurn turn.1) with
+    | (c1, some reason) => (c1, some reason)
+    | (c1, none) => stopStep cfg c1 (.afterTurn turn.2)
+
+/-- Iterating the shipped `stopStep` function over any sequence of turns via `List.foldl`. -/
+def runStopTurns (cfg : StopConfig) (c : LoopCounters)
+    (turns : List (Nat × TurnOutcome)) : LoopCounters × Option LoopStopReason :=
+  turns.foldl (foldStopTurn cfg) (c, none)
+
+private theorem foldl_foldStopTurn_preserves_stopped (cfg : StopConfig)
+    (turns : List (Nat × TurnOutcome)) (c : LoopCounters) (reason : LoopStopReason) :
+    turns.foldl (foldStopTurn cfg) (c, some reason) = (c, some reason) := by
+  induction turns with
+  | nil => rfl
+  | cons t ts ih =>
+    simp [List.foldl, foldStopTurn, ih]
+
+/-- For any sequence of turns driven by `stopStep`, if `cfg.maxSteps > 0` and `c.steps ≤ cfg.maxSteps`,
+the step count never exceeds `cfg.maxSteps`. -/
+theorem runStopTurns_steps_le_maxSteps (cfg : StopConfig) (c : LoopCounters)
+    (turns : List (Nat × TurnOutcome))
     (hPos : cfg.maxSteps > 0) (hLe : c.steps ≤ cfg.maxSteps) :
-    (runBounded cfg step fuel c).1.steps ≤ cfg.maxSteps := by
-  induction fuel generalizing c with
-  | zero =>
-    unfold runBounded
-    cases h : checkStop cfg c <;> simp [hLe]
-  | succ fuel' ih =>
-    unfold runBounded
-    cases hCheck : checkStop cfg c with
+    (runStopTurns cfg c turns).1.steps ≤ cfg.maxSteps := by
+  unfold runStopTurns
+  induction turns generalizing c with
+  | nil => exact hLe
+  | cons t ts ih =>
+    simp only [List.foldl, foldStopTurn]
+    cases hCheck : (stopStep cfg c (.beforeTurn t.1)).2 with
     | some reason =>
-      simp [hLe]
+      have hEq : stopStep cfg c (.beforeTurn t.1) = ((stopStep cfg c (.beforeTurn t.1)).1, some reason) := by
+        cases hPair : stopStep cfg c (.beforeTurn t.1) with
+        | mk c1 r1 =>
+          rw [hPair] at hCheck
+          simp at hCheck
+          subst hCheck
+          rfl
+      rw [hEq]
+      dsimp only
+      rw [foldl_foldStopTurn_preserves_stopped]
+      simpa [stopStep] using hLe
     | none =>
       have hLt : c.steps < cfg.maxSteps := by
         cases Nat.lt_or_ge c.steps cfg.maxSteps with
         | inl h => exact h
         | inr hGe =>
-          have hFire := checkStop_maxSteps_fires cfg c hPos hGe
+          have hFire := (stopStep_beforeTurn_maxSteps cfg c t.1 hPos hGe).2
           rw [hFire] at hCheck
           cases hCheck
+      have hEq : stopStep cfg c (.beforeTurn t.1) = ((stopStep cfg c (.beforeTurn t.1)).1, none) := by
+        cases hPair : stopStep cfg c (.beforeTurn t.1) with
+        | mk c1 r1 =>
+          rw [hPair] at hCheck
+          simp at hCheck
+          subst hCheck
+          rfl
+      rw [hEq]
       dsimp only
-      cases hStep : step c with
-      | none =>
-        simp [hLe]
-      | some res =>
-        rcases res with ⟨tok, cost, elapsed, failed⟩
-        dsimp only
-        apply ih (advanceCounters c tok cost elapsed failed)
-        simp [advanceCounters]
-        omega
+      have hAfter : stopStep cfg (stopStep cfg c (.beforeTurn t.1)).1 (.afterTurn t.2) =
+          ((stopStep cfg (stopStep cfg c (.beforeTurn t.1)).1 (.afterTurn t.2)).1, none) := rfl
+      rw [hAfter]
+      apply ih
+      change c.steps + 1 ≤ cfg.maxSteps
+      omega
 
-/-- Termination bound from initial counters (`steps = 0`): for any `cfg` with `maxSteps > 0`,
-any step function, and any fuel, `runBounded` executes at most `cfg.maxSteps` steps. -/
-theorem runBounded_from_zero_le_maxSteps (cfg : StopConfig)
-    (step : LoopCounters → Option (Nat × Nat × Nat × Bool))
-    (fuel : Nat) (hPos : cfg.maxSteps > 0) :
-    (runBounded cfg step fuel {}).1.steps ≤ cfg.maxSteps :=
-  runBounded_steps_le_maxSteps cfg step fuel {} hPos (Nat.zero_le _)
+/-- Starting from initial counters (`steps = 0`) with `cfg.maxSteps > 0`, any sequence of turns
+driven by `stopStep` executes at most `cfg.maxSteps` steps. -/
+theorem runStopTurns_from_zero_le_maxSteps (cfg : StopConfig)
+    (turns : List (Nat × TurnOutcome)) (hPos : cfg.maxSteps > 0) :
+    (runStopTurns cfg {} turns).1.steps ≤ cfg.maxSteps :=
+  runStopTurns_steps_le_maxSteps cfg {} turns hPos (Nat.zero_le _)
 
-/-- When given sufficient fuel (`fuel ≥ cfg.maxSteps - c.steps`), if `step` always returns `some`,
-`runBounded` is guaranteed to stop with a non-`completed` reason once `c.steps` reaches `cfg.maxSteps`. -/
-theorem runBounded_stops_within_maxSteps (cfg : StopConfig)
-    (step : LoopCounters → Option (Nat × Nat × Nat × Bool))
-    (fuel : Nat) (c : LoopCounters)
-    (hPos : cfg.maxSteps > 0) (hFuel : fuel ≥ cfg.maxSteps - c.steps)
-    (hAlways : ∀ k, (step k).isSome = true) :
-    (runBounded cfg step fuel c).2 ≠ .completed ∨
-      ∃ reason, checkStop cfg (runBounded cfg step fuel c).1 = some reason := by
-  induction fuel generalizing c with
-  | zero =>
-    have hGe : c.steps ≥ cfg.maxSteps := by omega
-    have hFire := checkStop_maxSteps_fires cfg c hPos hGe
-    unfold runBounded
-    rw [hFire]
-    right
-    exact ⟨.maxSteps cfg.maxSteps, hFire⟩
-  | succ fuel' ih =>
-    unfold runBounded
-    cases hCheck : checkStop cfg c with
+/-- Any sequence of more than `cfg.maxSteps - c.steps` turns driven by `stopStep` (with `cfg.maxSteps > 0`)
+is guaranteed to return `some reason`. -/
+theorem runStopTurns_stops_within_maxSteps (cfg : StopConfig) (c : LoopCounters)
+    (turns : List (Nat × TurnOutcome))
+    (hPos : cfg.maxSteps > 0) (hLen : turns.length > cfg.maxSteps - c.steps) :
+    ∃ reason, (runStopTurns cfg c turns).2 = some reason := by
+  unfold runStopTurns
+  induction turns generalizing c with
+  | nil =>
+    simp at hLen
+  | cons t ts ih =>
+    simp only [List.foldl, foldStopTurn]
+    cases hCheck : (stopStep cfg c (.beforeTurn t.1)).2 with
     | some reason =>
-      right
-      exact ⟨reason, hCheck⟩
+      have hEq : stopStep cfg c (.beforeTurn t.1) = ((stopStep cfg c (.beforeTurn t.1)).1, some reason) := by
+        cases hPair : stopStep cfg c (.beforeTurn t.1) with
+        | mk c1 r1 =>
+          rw [hPair] at hCheck
+          simp at hCheck
+          subst hCheck
+          rfl
+      rw [hEq]
+      dsimp only
+      rw [foldl_foldStopTurn_preserves_stopped]
+      exact ⟨reason, rfl⟩
     | none =>
       have hLt : c.steps < cfg.maxSteps := by
         cases Nat.lt_or_ge c.steps cfg.maxSteps with
         | inl h => exact h
         | inr hGe =>
-          have hFire := checkStop_maxSteps_fires cfg c hPos hGe
+          have hFire := (stopStep_beforeTurn_maxSteps cfg c t.1 hPos hGe).2
           rw [hFire] at hCheck
           cases hCheck
+      have hEq : stopStep cfg c (.beforeTurn t.1) = ((stopStep cfg c (.beforeTurn t.1)).1, none) := by
+        cases hPair : stopStep cfg c (.beforeTurn t.1) with
+        | mk c1 r1 =>
+          rw [hPair] at hCheck
+          simp at hCheck
+          subst hCheck
+          rfl
+      rw [hEq]
       dsimp only
-      cases hStep : step c with
-      | none =>
-        have := hAlways c
-        simp [hStep] at this
-      | some res =>
-        rcases res with ⟨tok, cost, elapsed, failed⟩
-        dsimp only
-        apply ih (advanceCounters c tok cost elapsed failed)
-        simp only [advanceCounters]
-        omega
+      have hAfter : stopStep cfg (stopStep cfg c (.beforeTurn t.1)).1 (.afterTurn t.2) =
+          ((stopStep cfg (stopStep cfg c (.beforeTurn t.1)).1 (.afterTurn t.2)).1, none) := rfl
+      rw [hAfter]
+      apply ih
+      simp only [List.length_cons] at hLen
+      change ts.length > cfg.maxSteps - (c.steps + 1)
+      omega
 
 end LeanAgentProofs

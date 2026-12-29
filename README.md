@@ -2,7 +2,7 @@
 
 `proven-loop` is a general-purpose LLM agent loop written in Lean 4. It derives from [aws-samples/sample-minimal-lean-agent](https://github.com/aws-samples/sample-minimal-lean-agent) (commit `642ebb3`), which is itself a Lean 4 port of the [pi](https://github.com/badlogic/pi-mono) coding agent.
 
-Every tool call passes through a pure pre-execution gate (`LeanAgent.decide`), every turn is checked against pure stop conditions (`LeanAgent.checkStop`), and every proposal, decision, execution, and stop event can be logged to a redacted JSONL trace. Machine-checked Lean 4 theorems cover the same pure functions that the runtime loop calls.
+Every tool call passes through a pure pre-execution gate (`LeanAgent.decide`), every turn runs through a pure stop-bookkeeping transition (`LeanAgent.stopStep`), and every proposal, decision, execution, and stop event can be logged to a redacted JSONL trace. Machine-checked Lean 4 theorems cover the same pure functions that the runtime loop calls.
 
 ## Quick start
 
@@ -73,10 +73,10 @@ All policy and stop settings can also be set in `settings.json` using `policy`, 
 ## Architecture
 
 - `LeanAgent/Gate.lean`: defines `Effect` (`read` or `write`), `ToolRegistry` (unregistered tools default to `write`), `Policy` (`allowAllLogged`, `readOnly`, `allowlist`), `Decision`, `decide`, `evaluateBatch`, and `executableCalls`.
-- `LeanAgent/Stop.lean`: defines `StopConfig`, `LoopCounters`, `LoopStopReason`, `checkStop`, `advanceCounters`, and `runBounded`. Cost is tracked in micro-USD (`Nat`, where `1_000_000` equals `$1.00`) so proofs use exact integer arithmetic.
+- `LeanAgent/Stop.lean`: defines `StopConfig`, `LoopCounters`, `LoopStopReason`, `TurnOutcome`, `StopEvent`, `checkStop`, `advanceCounters`, and `stopStep`. Cost is tracked in micro-USD (`Nat`, where `1_000_000` equals `$1.00`) so proofs use exact integer arithmetic.
 - `LeanAgent/Trace.lean`: defines `TraceEvent`, `gateTraceEvents`, `redactSecrets`, `checkTraceEvents`, `checkTraceJsonl`, and `makeTraceWriter`. Environment API keys and common token prefixes are scrubbed before any line is written to disk.
 - `LeanAgent/CalcTool.lean`: a small pure arithmetic tool (`calc`, effect `read`) showing how non-coding tools plug into the registry.
-- `LeanAgent/Loop.lean`: runs schema validation, calls `beforeToolCall` hooks, re-validates the schema if an extension rewrote arguments, calls `LeanAgent.decide`, and passes the proof witness `decide policy reg call = .allow` into `executePrepared`. Before each turn it calls `checkStop`; after each turn it calls `advanceCounters`; on exit it emits a `stop` trace event.
+- `LeanAgent/Loop.lean`: runs schema validation, calls `beforeToolCall` hooks, re-validates the schema if an extension rewrote arguments, calls `LeanAgent.decide`, and passes the proof witness `decide policy reg call = .allow` into `executePrepared`. Before each turn it calls `stopStep` with `.beforeTurn`; after each turn it calls `stopStep` with `.afterTurn`; on exit it emits a `stop` trace event. See [docs/STATECHART.md](docs/STATECHART.md) for the checked TLA+ control-flow statechart.
 
 ## What is proved
 
@@ -96,18 +96,20 @@ All theorems live in `proofs/LeanAgentProofs/` and are checked against Lean's th
 - `gateTraceEvents_length` and `gateTraceEvents_complete`: every proposed call produces a matching `.proposal` and `.decision` event in `gateTraceEvents`.
 - `checkStop_maxSteps_fires` and `checkStop_tokenBudget_fires`: confirm the bound checks fire when counters reach their limits.
 - `advanceCounters_steps_succ` and `advanceCounters_patience`: confirm step increments and patience streak resets.
-- `runBounded_from_zero_le_maxSteps` and `runBounded_stops_within_maxSteps`: starting from step 0 with `maxSteps > 0`, `runBounded` executes at most `maxSteps` steps and stops once the limit is reached.
+- `stopStep_afterTurn_steps` and `stopStep_afterTurn_patience`: `stopStep` on `.afterTurn` increments `steps` by 1, returns `none`, and updates `consecutiveFailures`.
+- `stopStep_beforeTurn_maxSteps`: once `steps >= maxSteps` (with `maxSteps > 0`), `stopStep` on `.beforeTurn` returns `some (.maxSteps cfg.maxSteps)` without incrementing `steps`.
+- `runStopTurns_steps_le_maxSteps`, `runStopTurns_from_zero_le_maxSteps`, and `runStopTurns_stops_within_maxSteps`: iterating the shipped `stopStep` function via `List.foldl` keeps `steps <= maxSteps` and returns a stop reason within `maxSteps` turns.
 
 ### Upstream proofs
 
-All 156 upstream theorems in `proofs/LeanAgentProofs/` (compaction, transcript tool-call pairing, session JSON round trips, head/tail truncation, provider headers, Bedrock, system snapshots, and tool-call batch termination) remain intact and are audited together with the new proofs (222 theorems total in `LeanAgentProofs`).
+All 156 upstream theorems in `proofs/LeanAgentProofs/` (compaction, transcript tool-call pairing, session JSON round trips, head/tail truncation, provider headers, Bedrock, system snapshots, and tool-call batch termination) remain intact and are audited together with the new proofs (226 theorems total in `LeanAgentProofs`).
 
 ## What is NOT proved
 
 The trusted computing base includes everything outside the pure Lean functions:
 
 - The Lean 4 compiler, runtime, and kernel.
-- The `IO` shell in `LeanAgent/Loop.lean`, `AgentSession.lean`, and `Main.lean`, including concurrency in `executeParallel`.
+- The `IO` shell in `LeanAgent/Loop.lean`, `AgentSession.lean`, and `Main.lean`. That includes trusting `runLoop` to call `stopStep` once per turn and trusting concurrency in `executeParallel`.
 - Tool implementations and OS effects: `bash`, filesystem reads/writes, `curl` HTTP calls, and external `rg`/`fd` binaries.
 - Extension processes invoked over IPC (their rewritten arguments are re-validated and re-gated, while their own side effects run outside the gate).
 - Model providers, network transport, and model outputs.
