@@ -19,11 +19,12 @@ jobs:
           echo "$HOME/.elan/bin" >> $GITHUB_PATH
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
 
-      - name: Install fd-find and check aws CLI
+      - name: Install fd-find and ripgrep, and check aws CLI
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fd-find
+          sudo apt-get install -y -qq fd-find ripgrep
           fdfind --version
+          rg --version
           aws --version
 
       - name: Cache .lake build artifacts
