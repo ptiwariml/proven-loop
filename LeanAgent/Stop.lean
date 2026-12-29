@@ -131,19 +131,30 @@ def parseUsdMicro? (s : String) : Option Nat :=
     return w * 1000000 + f
   | _ => none
 
-/-- Pure bounded step driver used to state and prove the termination bound over `checkStop`
-and `advanceCounters`. Runs `step` while `checkStop` returns `none`, up to `fuel` iterations. -/
-def runBounded (cfg : StopConfig) (step : LoopCounters → Option (Nat × Nat × Nat × Bool))
-    (fuel : Nat) (c : LoopCounters) : LoopCounters × LoopStopReason :=
-  match checkStop cfg c with
-  | some reason => (c, reason)
-  | none =>
-    match fuel with
-    | 0 => (c, .completed)
-    | fuel' + 1 =>
-      match step c with
-      | none => (c, .completed)
-      | some (tok, cost, elapsed, failed) =>
-        runBounded cfg step fuel' (advanceCounters c tok cost elapsed failed)
+/-- Per-turn accounting input recorded after an assistant turn finishes. -/
+structure TurnOutcome where
+  tokens : Nat := 0
+  costMicroUsd : Nat := 0
+  elapsedMs : Nat := 0
+  failed : Bool := false
+  deriving BEq, DecidableEq, Repr, Inhabited
+
+/-- Events handled by the pure stop-bookkeeping transition `stopStep`. -/
+inductive StopEvent where
+  /-- Check bounds before starting an assistant turn, updating `elapsedMs`. -/
+  | beforeTurn (elapsedMs : Nat)
+  /-- Advance counters after an assistant turn completes. -/
+  | afterTurn (outcome : TurnOutcome)
+  deriving BEq, DecidableEq, Repr
+
+/-- Pure per-turn stop bookkeeping called by `runLoop` before and after each turn.
+On `beforeTurn`, updates `elapsedMs` and checks all configured bounds.
+On `afterTurn`, advances the counters by one turn. -/
+def stopStep (cfg : StopConfig) (c : LoopCounters) : StopEvent → LoopCounters × Option LoopStopReason
+  | .beforeTurn elapsedMs =>
+    let c' := { c with elapsedMs := elapsedMs }
+    (c', checkStop cfg c')
+  | .afterTurn o =>
+    (advanceCounters c o.tokens o.costMicroUsd o.elapsedMs o.failed, none)
 
 end LeanAgent

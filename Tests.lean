@@ -1806,6 +1806,10 @@ private def testStopConditions : IO Unit := do
   check (checkStop { maxSteps := 2 } { steps := 2 } == some (.maxSteps 2)) "maxSteps fires"
   check (checkStop { maxSteps := 10, maxTokens := 100 } { steps := 1, totalTokens := 100 } == some (.tokenBudget 100 100)) "tokenBudget fires"
   check (checkStop { maxSteps := 10, patience := 3 } { steps := 3, consecutiveFailures := 3 } == some (.patience 3 3)) "patience fires"
+  let (cAfter1, rAfter1) := stopStep { maxSteps := 2 } {} (.afterTurn { tokens := 10, elapsedMs := 5 })
+  check (cAfter1.steps == 1 && rAfter1 == none) "stopStep afterTurn increments steps"
+  let (cBefore2, rBefore2) := stopStep { maxSteps := 2 } { steps := 2 } (.beforeTurn 10)
+  check (cBefore2.steps == 2 && rBefore2 == some (.maxSteps 2)) "stopStep beforeTurn fires maxSteps"
   -- End-to-end loop stopping at maxSteps = 2
   let t : AgentTool := {
     tool := { name := "ping", description := "ping", parameters := obj [("type", toJson "object")] }

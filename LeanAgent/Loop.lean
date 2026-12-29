@@ -408,8 +408,9 @@ def runLoop (ctx : IO.Ref AgentContext) (newMessages : IO.Ref (Array Message)) (
     while hasMoreToolCalls || !pending.isEmpty do
       -- Check pure stop conditions before starting another assistant turn.
       let elapsedNow := (← IO.monoMsNow) - startMs
-      counters := { counters with elapsedMs := elapsedNow }
-      if let some reason := checkStop config.stopConfig counters then
+      let (cChecked, maybeStop) := stopStep config.stopConfig counters (.beforeTurn elapsedNow)
+      counters := cChecked
+      if let some reason := maybeStop then
         stopReason := reason
         stoppedByBound := true
         break
@@ -441,7 +442,11 @@ def runLoop (ctx : IO.Ref AgentContext) (newMessages : IO.Ref (Array Message)) (
       if message.stopReason == .error || message.stopReason == .aborted then
         let stepTokens := message.usage.totalTokens
         let stepCost := usdToMicroUsd message.usage.cost.total
-        counters := advanceCounters counters stepTokens stepCost ((← IO.monoMsNow) - startMs) true
+        let (cNext, _) := stopStep config.stopConfig counters (.afterTurn {
+          tokens := stepTokens, costMicroUsd := stepCost,
+          elapsedMs := (← IO.monoMsNow) - startMs, failed := true
+        })
+        counters := cNext
         stopReason := if message.stopReason == .aborted then .aborted
           else .providerError (message.errorMessage.getD "provider error")
         let turn := { message, toolResults := #[], context := ← ctx.get, newMessages := ← newMessages.get }
@@ -464,7 +469,11 @@ def runLoop (ctx : IO.Ref AgentContext) (newMessages : IO.Ref (Array Message)) (
       let stepTokens := message.usage.totalTokens
       let stepCost := usdToMicroUsd message.usage.cost.total
       let stepFailed := !toolResults.isEmpty && toolResults.all (·.isError)
-      counters := advanceCounters counters stepTokens stepCost ((← IO.monoMsNow) - startMs) stepFailed
+      let (cNext, _) := stopStep config.stopConfig counters (.afterTurn {
+        tokens := stepTokens, costMicroUsd := stepCost,
+        elapsedMs := (← IO.monoMsNow) - startMs, failed := stepFailed
+      })
+      counters := cNext
       let turn := { message, toolResults, context := ← ctx.get, newMessages := ← newMessages.get }
       lastTurn := some turn
       let decision ← match config.finishTurn with
