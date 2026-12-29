@@ -1,0 +1,6 @@
+{"type":"proposal","step":0,"toolCallId":"call_1","toolName":"calc","effect":"read","args":{"op":"add","a":2,"b":3},"timestamp":1735400000000}
+{"type":"decision","step":0,"toolCallId":"call_1","toolName":"calc","effect":"read","policy":"read-only","decision":"allow","reason":null,"timestamp":1735400000001}
+{"type":"execution","step":0,"toolCallId":"call_1","toolName":"calc","isError":false,"durationMs":1,"summary":"5.000000","timestamp":1735400000002}
+{"type":"proposal","step":1,"toolCallId":"call_2","toolName":"write","effect":"write","args":{"path":"out.txt","content":"hi"},"timestamp":1735400000010}
+{"type":"decision","step":1,"toolCallId":"call_2","toolName":"write","effect":"write","policy":"read-only","decision":"deny","reason":"Policy read-only denies write tool \"write\"","timestamp":1735400000011}
+{"type":"stop","reason":{"kind":"completed"},"counters":{"steps":2,"totalTokens":120,"costMicroUsd":50,"elapsedMs":420,"consecutiveFailures":0},"timestamp":1735400000100}

@@ -140,7 +140,7 @@ def defaultModelPerProvider : List (String × String) := [
   ("amazon-bedrock", "us.anthropic.claude-opus-5-5"), ("ant-ling", "Ring-2.6-1T"), ("anthropic", "claude-opus-5-5"),
   ("openai", "gpt-6.1-sol"), ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"), ("deepseek", "deepseek-v4-pro"),
   ("google", "gemini-4-argon"), ("openrouter", "moonshotai/kimi-k2.7-code"), ("vercel-ai-gateway", "zai/glm-5.3"),
-  ("xai", "grok-4.7"), ("groq", "openai/gpt-oss-120b"), ("cerebras", "gpt-oss-120b"), ("zai", "glm-5.3"),
+  ("xai", "grok-4.3"), ("groq", "openai/gpt-oss-120b"), ("cerebras", "gpt-oss-120b"), ("zai", "glm-5.3"),
   ("zai-coding-cn", "glm-5.3"), ("minimax", "MiniMax-M3"), ("minimax-cn", "MiniMax-M3"),
   ("moonshotai", "kimi-k2.7-code"), ("moonshotai-cn", "kimi-k2.7-code"), ("huggingface", "moonshotai/Kimi-K2.7-Code"),
   ("fireworks", "accounts/fireworks/models/kimi-k3"), ("together", "moonshotai/Kimi-K3"), ("baseten", "zai-org/GLM-5.3"),

@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: MIT-0
 
 import LeanAgent.Tools
+import LeanAgent.CalcTool
 import LeanAgent.SystemPrompt
 import LeanAgent.Credentials
 
@@ -274,6 +275,7 @@ private structure GrepState where
 def grepTool (cwd : String) (offline := false) (protectedPaths : List String := []) : AgentTool where
   tool := { name := "grep", parameters := grepSchema, description :=
     s!"Search file contents for a pattern. Returns matching lines with file paths and line numbers. Respects .gitignore. Output is truncated to 100 matches or {defaultMaxBytes / 1024}KB (whichever is hit first). Long lines are truncated to 500 chars." }
+  effect := .read
   label := "grep"
   execute := fun _ args signal _ => do
     if ← signal.get then throw <| IO.userError "Operation aborted"
@@ -384,6 +386,7 @@ private def escapeGlob (s : String) : String :=
 def findTool (cwd : String) (offline := false) : AgentTool where
   tool := { name := "find", parameters := findSchema, description :=
     s!"Search for files by glob pattern. Returns matching file paths relative to the search directory. Respects .gitignore. Output is truncated to 1000 results or {defaultMaxBytes / 1024}KB (whichever is hit first)." }
+  effect := .read
   label := "find"
   execute := fun _ args signal _ => do
     if ← signal.get then throw <| IO.userError "Operation aborted"
@@ -464,6 +467,7 @@ private def keyLe : List Nat → List Nat → Bool
 def lsTool (cwd : String) : AgentTool where
   tool := { name := "ls", parameters := lsSchema, description :=
     s!"List directory contents. Returns entries sorted alphabetically, with '/' suffix for directories. Includes dotfiles. Output is truncated to 500 entries or {defaultMaxBytes / 1024}KB (whichever is hit first)." }
+  effect := .read
   label := "ls"
   execute := fun _ args signal _ => do
     if ← signal.get then throw <| IO.userError "Operation aborted"
@@ -493,7 +497,7 @@ def lsTool (cwd : String) : AgentTool where
       (if t.truncated then [s!"{formatSize defaultMaxBytes} limit reached"] else [])
     return { content := #[.text (withNotices t.content notices)] }
 
-def allToolNames : List String := ["read", "bash", "edit", "write", "grep", "find", "ls"]
+def allToolNames : List String := ["read", "bash", "edit", "write", "grep", "find", "ls", "calc"]
 
 /-- Every built-in tool by name, in the given order. `bash` gets `bashEnv`, then `credentials`'
 overrides, so that it never sees a credential variable that is not passed through; `read`,
@@ -506,6 +510,7 @@ def builtinTools (cwd : String) (names : List String) (bashEnv : Array (String �
     | "grep" => some (grepTool cwd offline protectedPaths)
     | "find" => some (findTool cwd offline)
     | "ls" => some (lsTool cwd)
+    | "calc" => some calcTool
     | other => core.find? (·.name == other)
 
 end LeanAgent

@@ -31,7 +31,9 @@ def AgentSession.create (cfg : SessionConfig) (models : Array Model) (auth : Aut
     compactionSignal := ← IO.mkRef none
     listeners := ← IO.mkRef #[]
     ui := ← IO.mkRef noUi
-    overflowRecovery := ← IO.mkRef false }
+    overflowRecovery := ← IO.mkRef false
+    lastStopReason := ← IO.mkRef .completed
+    lastCounters := ← IO.mkRef {} }
   s.reloadContext
   return s
 

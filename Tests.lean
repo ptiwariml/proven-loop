@@ -850,7 +850,7 @@ private def awsEnv (dir : System.FilePath) (extra : Array (String × Option Stri
      "AWS_ENDPOINT_URL", "AWS_BEARER_TOKEN_BEDROCK", "AWS_BEDROCK_SKIP_AUTH", "LEAN_AGENT_DIR"].map (·, none)) ++ extra
 
 private def testCli : IO Unit := IO.FS.withTempDir fun dir => do
-  let build ← IO.Process.output { cmd := "lake", args := #["build", "lean-agent"] }
+  let build ← IO.Process.output { cmd := "lake", args := #["build", "proven-loop"] }
   check (build.exitCode == 0) s!"CLI build failed: {build.stdout} {build.stderr}"
   let available ← try pure ((← IO.Process.output { cmd := "aws", args := #["--version"] }).exitCode == 0) catch _ => pure false
   IO.FS.writeFile (dir / "credentials") "[default]\naws_access_key_id = AKIAFIXTUREKEY\naws_secret_access_key = fixture-secret\n"
@@ -859,7 +859,7 @@ private def testCli : IO Unit := IO.FS.withTempDir fun dir => do
   let responses := #[
     converse "[{\"toolUse\":{\"toolUseId\":\"t1\",\"name\":\"write\",\"input\":{\"path\":\"out.txt\",\"content\":\"made\\n\"}}}]" "tool_use",
     converse "[{\"text\":\"wrote it\"}]" "end_turn"]
-  let bin := (← IO.currentDir) / ".lake" / "build" / "bin" / "lean-agent"
+  let bin := (← IO.currentDir) / ".lake" / "build" / "bin" / "proven-loop"
   let runCli (url : String) (extra : Array (String × Option String)) := IO.Process.output {
     cmd := bin.toString, cwd := some dir.toString
     args := #["-p", "--base-url", url, "--model", "us.anthropic.claude-opus-4-5-20251101-v1:0", "make out.txt"]
@@ -1600,7 +1600,7 @@ private def testExtensions : IO Unit := IO.FS.withTempDir fun dir => do
 has two models, and their endpoint in `models.json` is a closed port, so a request reaches the
 fixture only through `--base-url`. -/
 private def rpcSession (dir : System.FilePath) (url : String) (lines : List String) : IO (List Json × String) := do
-  let bin := (← IO.currentDir) / ".lake" / "build" / "bin" / "lean-agent"
+  let bin := (← IO.currentDir) / ".lake" / "build" / "bin" / "proven-loop"
   IO.FS.createDirAll (dir / "agent")
   IO.FS.writeFile (dir / "agent" / "models.json") (obj [("providers", obj [("fixture", obj [("baseUrl", toJson "http://127.0.0.1:9/v1"),
     ("api", toJson "openai-completions"), ("apiKey", toJson "key"),
@@ -1622,7 +1622,7 @@ private def rpcSession (dir : System.FilePath) (url : String) (lines : List Stri
   return ((out.splitOn "\n").filter (!·.isEmpty) |>.map parse!, err)
 
 private def testRpc : IO Unit := IO.FS.withTempDir fun dir => do
-  let build ← IO.Process.output { cmd := "lake", args := #["build", "lean-agent"] }
+  let build ← IO.Process.output { cmd := "lake", args := #["build", "proven-loop"] }
   check (build.exitCode == 0) s!"CLI build failed: {build.stderr}"
   let response (records : List Json) (id : String) := records.find? fun r => str r "type" == "response" && str r "id" == id
   withSeq #[chatText "Hi there"] fun url _ => do
@@ -1717,9 +1717,9 @@ private def testCollidingSessions : IO Unit := IO.FS.withTempDir fun tmp => do
     { path := cwd, id := cwd, cwd, name := none, modified := 0, messageCount := 1, firstMessage := "" }
   check ((selectSessions (some here) #[info other, info here]).map (·.cwd) == #[here]) "selection by header cwd"
   -- `-c` in `x-y` must not continue the newer session from `x/y`.
-  let build ← IO.Process.output { cmd := "lake", args := #["build", "lean-agent"] }
+  let build ← IO.Process.output { cmd := "lake", args := #["build", "proven-loop"] }
   check (build.exitCode == 0) s!"CLI build failed: {build.stderr}"
-  let bin := (← IO.currentDir) / ".lake" / "build" / "bin" / "lean-agent"
+  let bin := (← IO.currentDir) / ".lake" / "build" / "bin" / "proven-loop"
   IO.FS.createDirAll here
   IO.FS.createDirAll other
   let sdir := dir / "agent" / "sessions" / encodeCwd here
@@ -1737,6 +1737,111 @@ private def testCollidingSessions : IO Unit := IO.FS.withTempDir fun tmp => do
   let records := (out.stdout.splitOn "\n").filter (!·.isEmpty) |>.map parse!
   let state := ((records.find? fun r => str r "type" == "response" && str r "id" == "a").bind (field? · "data")).getD .null
   check (str state "sessionId" == "here-session") s!"continued session: {state.compress} {out.stderr}"
+
+
+private def testGateAndPolicies : IO Unit := do
+  check (Policy.parse? "allow-all" == some .allowAllLogged) "parse allow-all"
+  check (Policy.parse? "read-only" == some .readOnly) "parse read-only"
+  check (Policy.parse? "allowlist:read,calc" == some (.allowlist ["read", "calc"])) "parse allowlist"
+  check (Policy.parse? "bogus" == none) "parse invalid"
+  let bashCall : ToolCallInfo := { id := "c1", name := "bash", arguments := obj [("command", toJson "echo hi")] }
+  let readCall : ToolCallInfo := { id := "c2", name := "read", arguments := obj [("path", toJson "README.md")] }
+  let unknownCall : ToolCallInfo := { id := "c3", name := "mystery", arguments := obj [] }
+  check (LeanAgent.decide .allowAllLogged defaultRegistry bashCall == .allow) "allowAllLogged allows bash"
+  check (!(LeanAgent.decide .readOnly defaultRegistry bashCall).isAllow) "readOnly denies bash"
+  check (LeanAgent.decide .readOnly defaultRegistry readCall == .allow) "readOnly allows read"
+  check (!(LeanAgent.decide .readOnly defaultRegistry unknownCall).isAllow) "readOnly fails closed on unknown tool"
+  -- End-to-end loop test: under readOnly, a write tool is denied and its execute never runs.
+  let ran ← IO.mkRef false
+  let writeStub : AgentTool := {
+    tool := { name := "write", description := "write", parameters := obj [("type", toJson "object"), ("properties", obj [("path", obj [("type", toJson "string")])]), ("required", toJson #["path"])] }
+    effect := .write
+    execute := fun _ _ _ _ => do ran.set true; return { content := #[.text "wrote"] }
+  }
+  let turn ← IO.mkRef 0
+  let stream : StreamFn := fun m _ _ _ _ => do
+    let n ← turn.modifyGet fun k => (k, k + 1)
+    if n == 0 then
+      return { model := m.id, provider := m.provider, api := m.api, stopReason := .toolUse, content := #[.toolCall "tc1" "write" (obj [("path", toJson "x.txt")])] }
+    else
+      return { model := m.id, provider := m.provider, api := m.api, stopReason := .stop, content := #[.text "denied"] }
+  let traceRef ← IO.mkRef (#[] : Array TraceEvent)
+  let cfg : LoopConfig := {
+    model := { id := "test", provider := "test", api := "test" }
+    policy := .readOnly
+    onTrace := fun ev => traceRef.modify (·.push ev)
+  }
+  let res ← runAgentLoop #[.user #[.text "write x.txt"] 0] { tools := #[writeStub] } cfg (fun _ => pure ()) (← IO.mkRef false) stream
+  check (!(← ran.get)) "readOnly prevented write execution"
+  let evs := (← traceRef.get).toList
+  check (checkTraceEvents evs matches .ok ()) "readOnly trace passes invariant check"
+  check (res.stopReason == .completed) "completed after denial"
+
+private def testExtensionRewriteRevalidation : IO Unit := do
+  let ran ← IO.mkRef false
+  let t : AgentTool := {
+    tool := { name := "calc", description := "calc", parameters := obj [("type", toJson "object"), ("required", toJson #["a"]), ("properties", obj [("a", obj [("type", toJson "number")])])] }
+    effect := .read
+    execute := fun _ _ _ _ => do ran.set true; return { content := #[.text "ok"] }
+  }
+  let turn ← IO.mkRef 0
+  let stream : StreamFn := fun m _ _ _ _ => do
+    let n ← turn.modifyGet fun k => (k, k + 1)
+    if n == 0 then
+      return { model := m.id, provider := m.provider, api := m.api, stopReason := .toolUse, content := #[.toolCall "tc1" "calc" (obj [("a", toJson 5)])] }
+    else
+      return { model := m.id, provider := m.provider, api := m.api, stopReason := .stop, content := #[.text "done"] }
+  let cfg : LoopConfig := {
+    model := { id := "test", provider := "test", api := "test" }
+    -- Extension rewrites valid {a: 5} to invalid {a: "not-a-number"}
+    beforeToolCall := some fun _ _ => pure (some { args := some (obj [("a", toJson "not-a-number")]) })
+  }
+  discard <| runAgentLoop #[.user #[.text "calc"] 0] { tools := #[t] } cfg (fun _ => pure ()) (← IO.mkRef false) stream
+  check (!(← ran.get)) "invalid rewritten args must not execute"
+
+private def testStopConditions : IO Unit := do
+  check (parseUsdMicro? "0.25" == some 250000) "parseUsdMicro? 0.25"
+  check (parseUsdMicro? "1.5" == some 1500000) "parseUsdMicro? 1.5"
+  check (parseUsdMicro? "2" == some 2000000) "parseUsdMicro? 2"
+  check (checkStop { maxSteps := 2 } { steps := 2 } == some (.maxSteps 2)) "maxSteps fires"
+  check (checkStop { maxSteps := 10, maxTokens := 100 } { steps := 1, totalTokens := 100 } == some (.tokenBudget 100 100)) "tokenBudget fires"
+  check (checkStop { maxSteps := 10, patience := 3 } { steps := 3, consecutiveFailures := 3 } == some (.patience 3 3)) "patience fires"
+  -- End-to-end loop stopping at maxSteps = 2
+  let t : AgentTool := {
+    tool := { name := "ping", description := "ping", parameters := obj [("type", toJson "object")] }
+    effect := .read
+    execute := fun _ _ _ _ => pure { content := #[.text "pong"] }
+  }
+  let stream : StreamFn := fun m _ _ _ _ =>
+    pure { model := m.id, provider := m.provider, api := m.api, stopReason := .toolUse, content := #[.toolCall "tc" "ping" (obj [])] }
+  let traceRef ← IO.mkRef (#[] : Array TraceEvent)
+  let cfg : LoopConfig := {
+    model := { id := "test", provider := "test", api := "test" }
+    stopConfig := { maxSteps := 2, patience := 0 }
+    onTrace := fun ev => traceRef.modify (·.push ev)
+  }
+  let res ← runAgentLoop #[.user #[.text "loop"] 0] { tools := #[t] } cfg (fun _ => pure ()) (← IO.mkRef false) stream
+  check (res.stopReason == .maxSteps 2) s!"expected maxSteps 2, got {res.stopReason}"
+  check (res.counters.steps == 2) s!"expected 2 steps, got {res.counters.steps}"
+  check (checkTraceEvents (← traceRef.get).toList matches .ok ()) "maxSteps trace valid"
+
+private def testTraceAndCalcTool : IO Unit := do
+  -- Calc tool
+  let sig ← IO.mkRef false
+  let rAdd ← calcTool.execute "c1" (obj [("op", toJson "add"), ("a", toJson 7), ("b", toJson 5)]) sig (fun _ => pure ())
+  check (contentText rAdd.content == "12.000000") s!"calc add: {contentText rAdd.content}"
+  let mut divErr := false
+  try discard <| calcTool.execute "c2" (obj [("op", toJson "div"), ("a", toJson 1), ("b", toJson 0)]) sig (fun _ => pure ())
+  catch _ => divErr := true
+  check divErr "calc div by zero errors"
+  -- Secret redaction
+  let redacted := redactSecrets "key=xai-1234567890abcdef and secret=mysecretvalue123" ["mysecretvalue123"]
+  check (!includes redacted "1234567890abcdef" && !includes redacted "mysecretvalue123" && includes redacted "[REDACTED]") s!"redacted: {redacted}"
+  -- Trace JSONL validation
+  let badExec := "{\"type\":\"execution\",\"toolCallId\":\"c1\",\"toolName\":\"bash\"}\n{\"type\":\"stop\",\"reason\":{\"kind\":\"completed\"}}\n"
+  check (checkTraceJsonl badExec matches .error _) "execution without allow fails"
+  let missingStop := "{\"type\":\"proposal\",\"toolCallId\":\"c1\",\"toolName\":\"read\"}\n{\"type\":\"decision\",\"toolCallId\":\"c1\",\"decision\":\"allow\"}\n"
+  check (checkTraceJsonl missingStop matches .error _) "missing stop fails"
 
 def main : IO UInt32 := do
   let tests := [("loop basics", testLoopBasics), ("tool errors", testToolErrors),
@@ -1758,7 +1863,11 @@ def main : IO UInt32 := do
     ("extensions", testExtensions), ("RPC mode", testRpc),
     ("tool result pairing", testToolResultPairing),
     ("system section order", testSectionOrder), ("tail truncation", testTailTruncation),
-    ("sessions of colliding directories", testCollidingSessions)]
+    ("sessions of colliding directories", testCollidingSessions),
+    ("gate and policies", testGateAndPolicies),
+    ("extension rewrite revalidation", testExtensionRewriteRevalidation),
+    ("stop conditions", testStopConditions),
+    ("trace and calc tool", testTraceAndCalcTool)]
   let mut failed := 0
   for (name, test) in tests do
     try
