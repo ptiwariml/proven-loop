@@ -1,7 +1,11 @@
----- MODULE ProvenLoop ----
+---------------------------- MODULE ProvenLoop ----------------------------
 EXTENDS Naturals
 
-CONSTANTS MaxSteps, Patience
+CONSTANTS MaxSteps, Patience, MaxBatch
+
+ASSUME MaxSteps \in Nat /\ MaxSteps >= 1
+ASSUME Patience \in Nat /\ Patience >= 1
+ASSUME MaxBatch \in Nat /\ MaxBatch >= 2
 
 VARIABLES
   phase,
@@ -12,53 +16,63 @@ VARIABLES
   decision,
   rewritten,
   pendingDecision,
+  batchRem,
+  allowedCount,
+  allowedHasWrite,
   stopReason,
   stopCount,
   badWriteExec,
   badUnallowedExec
 
 vars == <<phase, policy, steps, streak, callEffect, decision, rewritten,
-          pendingDecision, stopReason, stopCount, badWriteExec, badUnallowedExec>>
+          pendingDecision, batchRem, allowedCount, allowedHasWrite,
+          stopReason, stopCount, badWriteExec, badUnallowedExec>>
+
+Phases == {
+  "init", "stop_check", "model", "fail_truncated", "prepare",
+  "gate", "execute_parallel", "record_turn", "stopped"
+}
 
 Policies == {"allow_all", "read_only"}
-Effects == {"none", "read", "write"}
+Effects == {"read", "write"}
 Decisions == {"none", "allow", "deny"}
 StopReasons == {
-  "none", "completed", "max_steps", "token_budget",
-  "cost_budget", "wall_time", "patience", "provider_error", "aborted"
-}
-Phases == {
-  "idle", "stop_check", "wait_model", "gate",
-  "rewrite_gate", "execute", "record_turn", "stopped"
+  "none", "completed", "max_steps", "patience",
+  "budget_or_time", "provider_error", "aborted"
 }
 
 Init ==
-  /\ phase = "idle"
+  /\ phase = "init"
   /\ policy \in Policies
   /\ steps = 0
   /\ streak = 0
-  /\ callEffect = "none"
+  /\ callEffect = "read"
   /\ decision = "none"
   /\ rewritten = FALSE
   /\ pendingDecision = FALSE
+  /\ batchRem = 0
+  /\ allowedCount = 0
+  /\ allowedHasWrite = FALSE
   /\ stopReason = "none"
   /\ stopCount = 0
   /\ badWriteExec = FALSE
   /\ badUnallowedExec = FALSE
 
 StartRun ==
-  /\ phase = "idle"
+  /\ phase = "init"
   /\ phase' = "stop_check"
   /\ UNCHANGED <<policy, steps, streak, callEffect, decision, rewritten,
-                 pendingDecision, stopReason, stopCount, badWriteExec, badUnallowedExec>>
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
+                 stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
 StopCheckPass ==
   /\ phase = "stop_check"
   /\ steps < MaxSteps
   /\ streak < Patience
-  /\ phase' = "wait_model"
+  /\ phase' = "model"
   /\ UNCHANGED <<policy, steps, streak, callEffect, decision, rewritten,
-                 pendingDecision, stopReason, stopCount, badWriteExec, badUnallowedExec>>
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
+                 stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
 StopByMaxSteps ==
   /\ phase = "stop_check"
@@ -67,7 +81,8 @@ StopByMaxSteps ==
   /\ stopReason' = "max_steps"
   /\ stopCount' = stopCount + 1
   /\ UNCHANGED <<policy, steps, streak, callEffect, decision, rewritten,
-                 pendingDecision, badWriteExec, badUnallowedExec>>
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
+                 badWriteExec, badUnallowedExec>>
 
 StopByPatience ==
   /\ phase = "stop_check"
@@ -77,95 +92,136 @@ StopByPatience ==
   /\ stopReason' = "patience"
   /\ stopCount' = stopCount + 1
   /\ UNCHANGED <<policy, steps, streak, callEffect, decision, rewritten,
-                 pendingDecision, badWriteExec, badUnallowedExec>>
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
+                 badWriteExec, badUnallowedExec>>
 
 StopByBudgetOrTime ==
   /\ phase = "stop_check"
   /\ steps < MaxSteps
   /\ streak < Patience
   /\ phase' = "stopped"
-  /\ stopReason' \in {"token_budget", "cost_budget", "wall_time"}
+  /\ stopReason' = "budget_or_time"
   /\ stopCount' = stopCount + 1
   /\ UNCHANGED <<policy, steps, streak, callEffect, decision, rewritten,
-                 pendingDecision, badWriteExec, badUnallowedExec>>
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
+                 badWriteExec, badUnallowedExec>>
 
 ModelCompletes ==
-  /\ phase = "wait_model"
+  /\ phase = "model"
   /\ phase' = "stopped"
   /\ steps' = steps + 1
-  /\ streak' = 0
   /\ stopReason' = "completed"
   /\ stopCount' = stopCount + 1
-  /\ UNCHANGED <<policy, callEffect, decision, rewritten,
-                 pendingDecision, badWriteExec, badUnallowedExec>>
+  /\ UNCHANGED <<policy, streak, callEffect, decision, rewritten,
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
+                 badWriteExec, badUnallowedExec>>
 
 ModelErrorsOrAborts ==
-  /\ phase = "wait_model"
+  /\ phase = "model"
   /\ phase' = "stopped"
   /\ steps' = steps + 1
-  /\ streak' = IF streak < Patience THEN streak + 1 ELSE streak
   /\ stopReason' \in {"provider_error", "aborted"}
   /\ stopCount' = stopCount + 1
-  /\ UNCHANGED <<policy, callEffect, decision, rewritten,
-                 pendingDecision, badWriteExec, badUnallowedExec>>
-
-ModelProposesCall ==
-  /\ phase = "wait_model"
-  /\ phase' = "gate"
-  /\ callEffect' \in {"read", "write"}
-  /\ rewritten' = FALSE
-  /\ pendingDecision' = TRUE
-  /\ UNCHANGED <<policy, steps, streak, decision, stopReason, stopCount,
+  /\ UNCHANGED <<policy, streak, callEffect, decision, rewritten,
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
                  badWriteExec, badUnallowedExec>>
+
+ModelTruncates ==
+  /\ phase = "model"
+  /\ phase' = "fail_truncated"
+  /\ batchRem' = 0
+  /\ allowedCount' = 0
+  /\ allowedHasWrite' = FALSE
+  /\ pendingDecision' = FALSE
+  /\ UNCHANGED <<policy, steps, streak, callEffect, decision, rewritten,
+                 stopReason, stopCount, badWriteExec, badUnallowedExec>>
+
+FailTruncatedCalls ==
+  /\ phase = "fail_truncated"
+  /\ phase' = "record_turn"
+  /\ decision' = "deny"
+  /\ UNCHANGED <<policy, steps, streak, callEffect, rewritten,
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
+                 stopReason, stopCount, badWriteExec, badUnallowedExec>>
+
+ModelProposesBatch ==
+  /\ phase = "model"
+  /\ \E n \in 1..MaxBatch :
+       /\ batchRem' = n
+       /\ phase' = "prepare"
+       /\ allowedCount' = 0
+       /\ allowedHasWrite' = FALSE
+       /\ decision' = "none"
+       /\ rewritten' = FALSE
+       /\ pendingDecision' = FALSE
+  /\ UNCHANGED <<policy, steps, streak, callEffect,
+                 stopReason, stopCount, badWriteExec, badUnallowedExec>>
+
+PrepareNextCall ==
+  /\ phase = "prepare"
+  /\ batchRem > 0
+  /\ \E eff \in Effects :
+       /\ phase' = "gate"
+       /\ callEffect' = eff
+       /\ decision' = "none"
+       /\ rewritten' = FALSE
+       /\ pendingDecision' = TRUE
+  /\ UNCHANGED <<policy, steps, streak, batchRem, allowedCount, allowedHasWrite,
+                 stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
 ExtensionRewritesCall ==
   /\ phase = "gate"
   /\ ~rewritten
-  /\ phase' = "rewrite_gate"
-  /\ callEffect' \in {"read", "write"}
   /\ rewritten' = TRUE
-  /\ UNCHANGED <<policy, steps, streak, decision, pendingDecision,
+  /\ UNCHANGED <<phase, policy, steps, streak, callEffect, decision,
+                 pendingDecision, batchRem, allowedCount, allowedHasWrite,
                  stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
 GateAllows ==
-  /\ phase \in {"gate", "rewrite_gate"}
+  /\ phase = "gate"
   /\ ~(policy = "read_only" /\ callEffect = "write")
-  /\ phase' = "execute"
   /\ decision' = "allow"
   /\ pendingDecision' = FALSE
+  /\ batchRem' = batchRem - 1
+  /\ allowedCount' = allowedCount + 1
+  /\ allowedHasWrite' = (allowedHasWrite \/ callEffect = "write")
+  /\ phase' = IF batchRem = 1 THEN "execute_parallel" ELSE "prepare"
   /\ UNCHANGED <<policy, steps, streak, callEffect, rewritten,
                  stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
 GateDenies ==
-  /\ phase \in {"gate", "rewrite_gate"}
-  /\ policy = "read_only"
-  /\ callEffect = "write"
-  /\ phase' = "record_turn"
+  /\ phase = "gate"
+  /\ policy = "read_only" /\ callEffect = "write"
   /\ decision' = "deny"
   /\ pendingDecision' = FALSE
-  /\ callEffect' = "none"
-  /\ rewritten' = FALSE
-  /\ UNCHANGED <<policy, steps, streak, stopReason, stopCount,
-                 badWriteExec, badUnallowedExec>>
+  /\ batchRem' = batchRem - 1
+  /\ phase' = IF batchRem = 1
+               THEN (IF allowedCount > 0 THEN "execute_parallel" ELSE "record_turn")
+               ELSE "prepare"
+  /\ UNCHANGED <<policy, steps, streak, callEffect, rewritten,
+                 allowedCount, allowedHasWrite,
+                 stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
-ExecuteAllowed ==
-  /\ phase = "execute"
-  /\ decision = "allow"
-  /\ phase' = "record_turn"
-  /\ badWriteExec' = (badWriteExec \/ (policy = "read_only" /\ callEffect = "write"))
-  /\ badUnallowedExec' = (badUnallowedExec \/ (decision # "allow"))
-  /\ callEffect' = "none"
-  /\ rewritten' = FALSE
-  /\ UNCHANGED <<policy, steps, streak, decision, pendingDecision, stopReason, stopCount>>
+ExecuteParallelStep ==
+  /\ phase = "execute_parallel"
+  /\ allowedCount > 0
+  /\ badWriteExec' = (badWriteExec \/ (policy = "read_only" /\ allowedHasWrite))
+  /\ badUnallowedExec' = (badUnallowedExec \/ (allowedCount = 0))
+  /\ allowedCount' = allowedCount - 1
+  /\ phase' = IF allowedCount = 1 THEN "record_turn" ELSE "execute_parallel"
+  /\ allowedHasWrite' = IF allowedCount = 1 THEN FALSE ELSE allowedHasWrite
+  /\ UNCHANGED <<policy, steps, streak, callEffect, decision, rewritten,
+                 pendingDecision, batchRem, stopReason, stopCount>>
 
 RecordTurnSuccess ==
   /\ phase = "record_turn"
-  /\ decision = "allow"
   /\ phase' = "stop_check"
   /\ steps' = steps + 1
   /\ streak' = 0
   /\ decision' = "none"
+  /\ allowedHasWrite' = FALSE
   /\ UNCHANGED <<policy, callEffect, rewritten, pendingDecision,
+                 batchRem, allowedCount,
                  stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
 RecordTurnFailure ==
@@ -174,7 +230,9 @@ RecordTurnFailure ==
   /\ steps' = steps + 1
   /\ streak' = IF streak < Patience THEN streak + 1 ELSE streak
   /\ decision' = "none"
+  /\ allowedHasWrite' = FALSE
   /\ UNCHANGED <<policy, callEffect, rewritten, pendingDecision,
+                 batchRem, allowedCount,
                  stopReason, stopCount, badWriteExec, badUnallowedExec>>
 
 Done ==
@@ -189,11 +247,14 @@ Next ==
   \/ StopByBudgetOrTime
   \/ ModelCompletes
   \/ ModelErrorsOrAborts
-  \/ ModelProposesCall
+  \/ ModelTruncates
+  \/ FailTruncatedCalls
+  \/ ModelProposesBatch
+  \/ PrepareNextCall
   \/ ExtensionRewritesCall
   \/ GateAllows
   \/ GateDenies
-  \/ ExecuteAllowed
+  \/ ExecuteParallelStep
   \/ RecordTurnSuccess
   \/ RecordTurnFailure
   \/ Done
@@ -207,6 +268,9 @@ TypeOK ==
   /\ decision \in Decisions
   /\ rewritten \in BOOLEAN
   /\ pendingDecision \in BOOLEAN
+  /\ batchRem \in 0..MaxBatch
+  /\ allowedCount \in 0..MaxBatch
+  /\ allowedHasWrite \in BOOLEAN
   /\ stopReason \in StopReasons
   /\ stopCount \in 0..2
   /\ badWriteExec \in BOOLEAN
@@ -214,14 +278,17 @@ TypeOK ==
 
 ReadOnlyBlocksWrites ==
   /\ ~badWriteExec
-  /\ (phase = "execute" => ~(policy = "read_only" /\ callEffect = "write"))
+  /\ (phase = "execute_parallel" => ~(policy = "read_only" /\ allowedHasWrite))
 
 ExecutedWasAllowed ==
   /\ ~badUnallowedExec
-  /\ (phase = "execute" => decision = "allow")
+  /\ (phase = "execute_parallel" => allowedCount > 0)
 
 EveryProposalHasDecision ==
-  (phase \in {"execute", "record_turn", "stop_check", "stopped"}) => ~pendingDecision
+  (phase \in {"execute_parallel", "fail_truncated", "record_turn", "stop_check", "stopped"}) => ~pendingDecision
+
+TruncatedNeverExecutes ==
+  (phase = "fail_truncated") => (allowedCount = 0 /\ ~allowedHasWrite /\ ~pendingDecision)
 
 StepsWithinBound ==
   steps <= MaxSteps

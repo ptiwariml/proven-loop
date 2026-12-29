@@ -1,41 +1,57 @@
 ---
-title: proven-loop agent control flow
+title: "Proven Loop runtime statechart"
 ---
 stateDiagram-v2
-  state "Idle" as s0
-  state "Checking stop bounds" as s1
-  state "Waiting on model" as s2
-  state "Stopped: bound reached" as s3
-  state "Stopped: completed" as s4
-  state "Stopped: error or abort" as s5
-  state "Gating tool call" as s6
-  state "Re-gating rewritten call" as s7
-  state "Executing allowed call" as s8
-  state "Recording turn and trace" as s9
+  state "Legend" as legend {
+    lg0: Setup
+    lg1: Loop
+    lg2: Gate
+    lg3: Execution
+    lg4: Terminal
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 orange
+  class lg3 purple
+  class lg4 tan
+  s0: Start
+  s1: Check stop bounds
+  s2: Stream model turn
+  s3: Stopped (bound or error)
+  s4: Fail truncated calls
+  s5: Prepare batch call
+  s6: Stopped (completed)
+  s7: Gate proposed call
+  s8: Record turn counters
+  s9: Execute allowed batch
+  s10: Gate rewritten call
   [*] --> s0
-  s0 --> s1: start run
-  s1 --> s2: within bounds
-  s1 --> s3: budget or wall time reached
-  s2 --> s4: model finishes with no tool calls
-  s2 --> s5: provider error or abort
-  s2 --> s6: model proposes tool call
-  s6 --> s7: extension rewrites arguments
-  s6 --> s8: gate allows call
-  s6 --> s9: gate denies write [read-only]
-  s7 --> s8: gate allows call
-  s8 --> s9: run tool with allow proof
-  s7 --> s9: gate denies write [read-only]
-  s9 --> s1: advance counters [increment patience]
-  s9 --> s1: advance counters [reset patience]
-  s1 --> s3: patience limit reached
-  s1 --> s3: max steps reached
-  class s0 tan
-  class s1 blue
-  class s2 blue
-  class s3 orange
+  s0 --> s1: begin run
+  s1 --> s2: bounds within limit
+  s1 --> s3: budget or wall time reached or patience limit reached or max steps reached
+  s2 --> s4: response hit length limit
+  s2 --> s5: model proposes tool batch
+  s2 --> s3: provider error or abort
+  s2 --> s6: model finishes without tools
+  s4 --> s8: fail calls without executing
+  s5 --> s7: prepare next call
+  s7 --> s9: gate allows last call or gate denies write (run allowed)
+  s7 --> s10: extension rewrites arguments
+  s7 --> s5: gate allows call (more in batch) or gate denies write (more in batch)
+  s7 --> s8: gate denies all calls
+  s8 --> s1: turn succeeded or turn failed or denied
+  s9 --> s8: parallel batch finishes
+  s10 --> s9: gate allows last call or gate denies write (run allowed)
+  s10 --> s5: gate allows call (more in batch) or gate denies write (more in batch)
+  s10 --> s8: gate denies all calls
+  class s0 blue
+  class s1 teal
+  class s2 teal
+  class s3 tan
   class s4 orange
   class s5 orange
-  class s6 purple
-  class s7 purple
+  class s6 tan
+  class s7 orange
   class s8 teal
-  class s9 blue
+  class s9 purple
+  class s10 orange

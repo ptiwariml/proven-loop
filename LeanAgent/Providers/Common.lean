@@ -10,7 +10,7 @@ clamping (`simple-options.ts`), identity headers, and error formatting (`error-b
 namespace LeanAgent
 open Lean
 
-def leanAgentVersion : String := "0.1.0"
+def leanAgentVersion : String := "0.2.0"
 
 /-! ## Partial message and stream events -/
 

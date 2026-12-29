@@ -190,9 +190,11 @@ def streamAssistantResponse (ctx : IO.Ref AgentContext) (config : LoopConfig) (s
 
 def errorToolResult (message : String) : ToolResult := { content := #[.text message] }
 
-private inductive Preparation (policy : Policy) (reg : ToolRegistry) (call : ToolCallInfo) where
+/-- Result of preparing a tool call: either an immediate error/denial, or a validated call
+carrying a proof that the pure gate allowed it under `policy` and `reg`. -/
+inductive Preparation (policy : Policy) (reg : ToolRegistry) where
   | immediate (result : ToolResult) (isError : Bool)
-  | prepared (tool : AgentTool) (args : Json) (hAllow : decide policy reg call = .allow)
+  | prepared (call : ToolCallInfo) (tool : AgentTool) (args : Json) (hAllow : decide policy reg call = .allow)
 
 /-- Final outcome of a tool call after hooks ran. -/
 structure FinalizedToolCall where
@@ -213,7 +215,7 @@ def shouldTerminateToolBatch (calls : Array FinalizedToolCall) : Bool :=
 
 private def prepareToolCall (context : AgentContext) (reg : ToolRegistry) (step : Nat)
     (assistant : AssistantMessage) (call : ToolCallInfo)
-    (config : LoopConfig) (signal : AbortSignal) : IO (Preparation config.policy reg call) := do
+    (config : LoopConfig) (signal : AbortSignal) : IO (Preparation config.policy reg) := do
   -- Once aborted, skip preparation and hooks; callers still record a result for the call.
   if ← signal.get then return .immediate (errorToolResult "Operation aborted") true
   let eff := reg.effectOf call.name
@@ -242,13 +244,14 @@ private def prepareToolCall (context : AgentContext) (reg : ToolRegistry) (step 
         if let some rewritten := d.args then
           -- Revalidate schema after extension argument rewrite so extensions cannot bypass validation.
           args ← IO.ofExcept <| (validateToolArguments tool.tool call.name rewritten none).mapError IO.userError
-    -- Pure pre-execution gate: runs on the final call immediately before execution.
+    -- Pure pre-execution gate: runs on the final call (with rewritten args) immediately before execution.
+    let finalCall : ToolCallInfo := { call with arguments := args }
     let ts ← nowMs
-    let gated := evaluateBatch config.policy reg [call]
+    let gated := evaluateBatch config.policy reg [finalCall]
     for ev in gateTraceEvents step config.policy gated ts do
       config.onTrace ev
-    match h : decide config.policy reg call with
-    | .allow => return .prepared tool args h
+    match h : decide config.policy reg finalCall with
+    | .allow => return .prepared finalCall tool args h
     | .deny reason => return .immediate (errorToolResult reason) true
   catch e =>
     let ts ← nowMs
@@ -302,13 +305,18 @@ private def emitToolResultMessage (m : ToolResultMessage) (emit : EventSink) : I
   emit (.messageStart (.toolResult m))
   emit (.messageEnd (.toolResult m))
 
-/-- A `length` stop may have truncated every tool call's arguments; fail them all. -/
+/-- Pure error result for a tool call from a truncated (`length`) response.
+Never executes the tool (`durationMs = none`, `isError = true`). -/
+def truncatedToolResult (call : ToolCallInfo) : FinalizedToolCall :=
+  let text := s!"Tool call \"{call.name}\" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments."
+  { call, isError := true, result := errorToolResult text, durationMs := none }
+
+/-- A `length` stop may have truncated every tool call's arguments; fail them all without executing them. -/
 def failToolCallsFromTruncatedMessage (calls : Array ToolCallInfo) (emit : EventSink) : IO ToolBatch := do
   let mut messages := #[]
   for call in calls do
     emit (.toolExecutionStart call.id call.name call.arguments)
-    let text := s!"Tool call \"{call.name}\" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments."
-    let f : FinalizedToolCall := { call, isError := true, result := errorToolResult text }
+    let f := truncatedToolResult call
     emitToolExecutionEnd f emit
     let m ← toolResultMessage f
     emitToolResultMessage m emit
@@ -324,10 +332,10 @@ private def executeSequential (context : AgentContext) (reg : ToolRegistry) (ste
     emit (.toolExecutionStart call.id call.name call.arguments)
     let f ← match ← prepareToolCall context reg step assistant call config signal with
       | .immediate result isError => pure { call, result, isError }
-      | .prepared tool args hAllow => do
-        let executed ← executePrepared call hAllow tool args signal (updateSink call emit)
-        let fin ← finalizeExecuted context assistant call args executed config signal
-        config.onTrace (.execution step call.id call.name fin.isError fin.durationMs (summarizeToolResult fin.result) (← nowMs))
+      | .prepared finalCall tool args hAllow => do
+        let executed ← executePrepared finalCall hAllow tool args signal (updateSink finalCall emit)
+        let fin ← finalizeExecuted context assistant finalCall args executed config signal
+        config.onTrace (.execution step finalCall.id finalCall.name fin.isError fin.durationMs (summarizeToolResult fin.result) (← nowMs))
         pure fin
     emitToolExecutionEnd f emit
     let m ← toolResultMessage f
@@ -351,15 +359,15 @@ private def executeParallel (context : AgentContext) (reg : ToolRegistry) (step 
       let f : FinalizedToolCall := { call, result, isError }
       emitToolExecutionEnd f emit
       entries := entries.push (.inl f)
-    | .prepared tool args hAllow =>
+    | .prepared finalCall tool args hAllow =>
       entries := entries.push <| .inr do
         if ← signal.get then
-          let f : FinalizedToolCall := { call, result := errorToolResult "Operation aborted", isError := true }
+          let f : FinalizedToolCall := { call := finalCall, result := errorToolResult "Operation aborted", isError := true }
           emitToolExecutionEnd f emitLocked
           return f
-        let executed ← executePrepared call hAllow tool args signal (updateSink call emitLocked)
-        let f ← finalizeExecuted context assistant call args executed config signal
-        config.onTrace (.execution step call.id call.name f.isError f.durationMs (summarizeToolResult f.result) (← nowMs))
+        let executed ← executePrepared finalCall hAllow tool args signal (updateSink finalCall emitLocked)
+        let f ← finalizeExecuted context assistant finalCall args executed config signal
+        lock.atomically <| config.onTrace (.execution step finalCall.id finalCall.name f.isError f.durationMs (summarizeToolResult f.result) (← nowMs))
         emitToolExecutionEnd f emitLocked
         return f
   let running : Array (FinalizedToolCall ⊕ Task (Except IO.Error FinalizedToolCall)) ← entries.mapM fun
