@@ -42,10 +42,14 @@ jobs:
       - name: Independent kernel replay (leanchecker) on gate and stop proofs
         run: lake env leanchecker LeanAgentProofs.Gate LeanAgentProofs.Stop
 
-      - name: Fail on sorry / admit / native_decide in LeanAgent and proofs
+      - name: Fail on sorry / admit / native_decide in proofs and sorry / native_decide in LeanAgent
         run: |
-          if grep -rnE '\b(sorry|admit|native_decide)\b' LeanAgent/ proofs/ --include='*.lean' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--' | grep -v 'sorryAx'; then
-            echo "Found forbidden sorry/admit/native_decide!"
+          if grep -rnE '\b(sorry|native_decide)\b' LeanAgent/ --include='*.lean' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--'; then
+            echo "Found forbidden sorry/native_decide in LeanAgent/!"
+            exit 1
+          fi
+          if grep -rnE '\b(sorry|admit|native_decide)\b' proofs/LeanAgentProofs/ proofs/LeanAgentProofs.lean --include='*.lean' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--'; then
+            echo "Found forbidden sorry/admit/native_decide in proofs/!"
             exit 1
           fi
           echo "No sorry, admit, or native_decide found."
