@@ -5,6 +5,10 @@ import LeanAgent.Core
 import LeanAgent.Transcript
 import LeanAgent.Http
 import LeanAgent.Validate
+import LeanAgent.Gate
+import LeanAgent.Stop
+import LeanAgent.Trace
+import LeanAgent.CalcTool
 import LeanAgent.Loop
 import LeanAgent.Bedrock
 import LeanAgent.Tools

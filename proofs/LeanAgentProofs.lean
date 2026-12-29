@@ -10,5 +10,7 @@ import LeanAgentProofs.Providers
 import LeanAgentProofs.ToolCalls
 import LeanAgentProofs.Bedrock
 import LeanAgentProofs.SystemSnapshot
+import LeanAgentProofs.Gate
+import LeanAgentProofs.Stop
 
 /-! Machine-checked properties of the `LeanAgent` harness; see `proofs/README.md`. -/

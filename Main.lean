@@ -54,6 +54,15 @@ Resources:
   --no-prompt-templates          Do not discover prompt templates
   -a, --approve / -na, --no-approve
                                  Trust / do not trust the project's resources (.lean-agent/, .agents/skills)
+  --policy <policy>              Gate policy: allow-all (default), read-only, or allowlist:a,b
+  --max-steps <n>                Stop after at most <n> assistant turns (default 50; 0 disables)
+  --token-budget <n>             Stop when cumulative tokens reach <n> (0 disables)
+  --max-cost <usd>               Stop when cumulative cost reaches <usd> dollars (e.g. 0.25)
+  --max-wall-ms <ms>             Stop when elapsed wall time reaches <ms> ms (0 disables)
+  --max-wall-sec <sec>           Stop when elapsed wall time reaches <sec> seconds
+  --patience <n>                 Stop after <n> consecutive failed/denied steps (default 5; 0 disables)
+  --trace <path>                 Write redacted JSONL trace to <path>
+  --check-trace <path>           Validate a JSONL trace file and exit 0 (valid) or 1 (invalid)
   -h, --help                     Show this help
   -v, --version                  Show the version
 
@@ -96,6 +105,14 @@ structure Cli where
   templates : List String := []
   noTemplates : Bool := false
   approve : Option Bool := none
+  policy : Option Policy := none
+  maxSteps : Option Nat := none
+  tokenBudget : Option Nat := none
+  maxCostMicroUsd : Option Nat := none
+  maxWallMs : Option Nat := none
+  patience : Option Nat := none
+  tracePath : Option String := none
+  checkTracePath : Option String := none
   messages : Array String := #[]
   /-- Unknown `--name [value]` options, for extension flags. -/
   flags : List (String × Json) := []
@@ -159,6 +176,29 @@ partial def parseArgs : List String → Cli → Except String Cli
   | "--no-prompt-templates" :: rest, c | "-np" :: rest, c => parseArgs rest { c with noTemplates := true }
   | "-a" :: rest, c | "--approve" :: rest, c => parseArgs rest { c with approve := some true }
   | "-na" :: rest, c | "--no-approve" :: rest, c => parseArgs rest { c with approve := some false }
+  | "--policy" :: v :: rest, c => match Policy.parse? v with
+    | some pol => parseArgs rest { c with policy := some pol }
+    | none => throw s!"Invalid --policy \"{v}\". Expected allow-all, read-only, or allowlist:t1,t2"
+  | "--max-steps" :: v :: rest, c => match v.toNat? with
+    | some n => parseArgs rest { c with maxSteps := some n }
+    | none => throw "--max-steps requires a nonnegative integer"
+  | "--token-budget" :: v :: rest, c => match v.toNat? with
+    | some n => parseArgs rest { c with tokenBudget := some n }
+    | none => throw "--token-budget requires a nonnegative integer"
+  | "--max-cost" :: v :: rest, c => match parseUsdMicro? v with
+    | some n => parseArgs rest { c with maxCostMicroUsd := some n }
+    | none => throw "--max-cost requires a nonnegative USD amount (e.g. 0.25)"
+  | "--max-wall-ms" :: v :: rest, c => match v.toNat? with
+    | some n => parseArgs rest { c with maxWallMs := some n }
+    | none => throw "--max-wall-ms requires a nonnegative integer"
+  | "--max-wall-sec" :: v :: rest, c => match v.toNat? with
+    | some n => parseArgs rest { c with maxWallMs := some (n * 1000) }
+    | none => throw "--max-wall-sec requires a nonnegative integer"
+  | "--patience" :: v :: rest, c => match v.toNat? with
+    | some n => parseArgs rest { c with patience := some n }
+    | none => throw "--patience requires a nonnegative integer"
+  | "--trace" :: v :: rest, c => parseArgs rest { c with tracePath := some v }
+  | "--check-trace" :: v :: rest, c => parseArgs rest { c with checkTracePath := some v }
   | flag :: rest, c =>
     if flag.startsWith "--" && flag.length > 2 then
       -- pi's unknown-flag rule: `--name=value`, `--name value`, or `--name` alone (true).
@@ -249,6 +289,17 @@ def main (args : List String) : IO UInt32 := do
     let cli ← IO.ofExcept ((parseArgs args {}).mapError IO.userError)
     if cli.help then IO.print usage; return (0 : UInt32)
     if cli.version then IO.println leanAgentVersion; return (0 : UInt32)
+    if let some traceFile := cli.checkTracePath then
+      let content ← try IO.FS.readFile traceFile catch e => do
+        IO.eprintln s!"Error reading trace {traceFile}: {e}"
+        return (1 : UInt32)
+      match checkTraceJsonl content with
+      | .ok summary =>
+        IO.println s!"OK: proposals={summary.proposals} allows={summary.allows} denies={summary.denies} executions={summary.executions} stop={summary.stopKind}"
+        return (0 : UInt32)
+      | .error err =>
+        IO.eprintln s!"INVALID TRACE: {err}"
+        return (1 : UInt32)
     for w in cli.warnings do warn w
     let cwd := (← IO.currentDir).toString
     let stdinTty ← (← IO.getStdin).isTty
@@ -376,6 +427,21 @@ def main (args : List String) : IO UInt32 := do
       ("LEAN_AGENT_MODEL", model.map (·.id)), ("LEAN_AGENT_REASONING_LEVEL", some thinking), ("LEAN_AGENT_SESSION_ID", some st.id),
       ("LEAN_AGENT_SESSION_FILE", if st.persist then st.file else none)]
     let builtin ← builtinTools cwd allToolNames bashEnv credentials offline
+    let policy := cli.policy.getD <|
+      ((settings.string? "policy").bind Policy.parse?).getD .allowAllLogged
+    let settingNat (k : String) (d : Nat) : Nat :=
+      ((settings.path? [k]).bind (·.getNat?.toOption)).getD d
+    let settingCostMicro : Nat :=
+      match (settings.string? "maxCostUsd").bind parseUsdMicro? with
+      | some n => n
+      | none => settingNat "maxCostMicroUsd" 0
+    let stopConfig : StopConfig := {
+      maxSteps := cli.maxSteps.getD (settingNat "maxSteps" 50)
+      maxTokens := cli.tokenBudget.getD (settingNat "tokenBudget" 0)
+      maxCostMicroUsd := cli.maxCostMicroUsd.getD settingCostMicro
+      maxWallMs := cli.maxWallMs.getD (settingNat "maxWallMs" 0)
+      patience := cli.patience.getD (settingNat "patience" 5)
+    }
     let cfg : SessionConfig := {
       cwd, settings, toolNames, contextFiles, skills, templates, sessionDir
       mode := if mode == "tui" then "interactive" else mode
@@ -384,7 +450,7 @@ def main (args : List String) : IO UInt32 := do
       env := ← providerEnv
       persist := !cli.noSession
       streamOptions := { maxTokens := cli.maxTokens, region := cli.region, profile := cli.profile }
-      credentials }
+      credentials, policy, stopConfig, tracePath := cli.tracePath }
     let s ← AgentSession.create cfg models auth model thinking mgr builtin toolNames
     s?.set (some s)
     -- New sessions record their model and thinking level; restored ones record changes.
@@ -427,6 +493,10 @@ def main (args : List String) : IO UInt32 := do
         if messages.isEmpty then
           throw <| IO.userError "No message given. Pass a message, pipe one on stdin, or run interactively."
         for m in messages do s.prompt m (source := "print")
+        let sr ← s.lastStopReason.get
+        match sr with
+        | .completed | .aborted | .providerError _ => pure ()
+        | _ => IO.eprintln s!"[proven-loop] stop_reason={sr}"
         printResult (← s.context.get).messages stdoutTty
       | _ =>
         let names := (← s.extensions.get).extensions.map fun e => ((e.path.splitOn "/").getLast?.getD e.path)

@@ -1,6 +1,6 @@
-name = "lean-agent"
+name = "proven-loop"
 version = "0.2.0"
-defaultTargets = ["lean-agent"]
+defaultTargets = ["proven-loop"]
 testDriver = "leanAgentTests"
 
 [[lean_lib]]
@@ -11,7 +11,7 @@ name = "LeanAgentProofs"
 srcDir = "proofs"
 
 [[lean_exe]]
-name = "lean-agent"
+name = "proven-loop"
 root = "Main"
 
 [[lean_exe]]

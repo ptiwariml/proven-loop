@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install elan and pinned Lean toolchain
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      - name: Cache .lake build artifacts
+        uses: actions/cache@v4
+        with:
+          path: .lake
+          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-
+
+      - name: Build application (--wfail)
+        run: lake build --wfail
+
+      - name: Build proofs (--wfail)
+        run: lake build --wfail LeanAgentProofs
+
+      - name: Run test suite
+        run: lake test
+
+      - name: Whole-package axiom audit
+        run: lake env lean proofs/Axioms.lean
+
+      - name: Independent kernel replay (leanchecker) on gate and stop proofs
+        run: lake env leanchecker LeanAgentProofs.Gate LeanAgentProofs.Stop
+
+      - name: Fail on sorry / admit / native_decide in proofs and sorry / native_decide in LeanAgent
+        run: |
+          if grep -rnE '\b(sorry|native_decide)\b' LeanAgent/ --include='*.lean' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--'; then
+            echo "Found forbidden sorry/native_decide in LeanAgent/!"
+            exit 1
+          fi
+          if grep -rnE '\b(sorry|admit|native_decide)\b' proofs/LeanAgentProofs/ proofs/LeanAgentProofs.lean --include='*.lean' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--'; then
+            echo "Found forbidden sorry/admit/native_decide in proofs/!"
+            exit 1
+          fi
+          echo "No sorry, admit, or native_decide found."
+
+      - name: Mutation check (negative control)
+        run: |
+          chmod +x scripts/mutation-check.sh
+          ./scripts/mutation-check.sh
+          # Rebuild proofs cleanly after restoring LeanAgent/Gate.lean
+          lake build --wfail LeanAgentProofs
+
+      - name: Validate fixture trace
+        run: .lake/build/bin/proven-loop --check-trace fixtures/sample-trace.jsonl

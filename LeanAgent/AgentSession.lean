@@ -44,6 +44,12 @@ structure SessionConfig where
   streamOptions : StreamOptions := {}
   /-- Which credentials extensions and user shell commands see; the default hides all of them. -/
   credentials : CredentialPolicy := {}
+  /-- Pre-execution gate policy. -/
+  policy : Policy := .allowAllLogged
+  /-- Loop stop bounds (max steps, token/cost budget, wall time, patience). -/
+  stopConfig : StopConfig := {}
+  /-- Optional path to write a redacted JSONL trace. -/
+  tracePath : Option String := none
 
 structure AgentSession where
   cfg : SessionConfig
@@ -71,6 +77,8 @@ structure AgentSession where
   /-- Called for extension UI requests; returns pi's response shape. -/
   ui : IO.Ref (Json → IO Json)
   overflowRecovery : IO.Ref Bool
+  lastStopReason : IO.Ref LoopStopReason
+  lastCounters : IO.Ref LoopCounters
 
 def AgentSession.emit (s : AgentSession) (e : SessionEvent) : IO Unit := do
   for l in ← s.listeners.get do
@@ -355,7 +363,7 @@ private def contentJson (content : Array Content) : Json := toJson content
 private def messageOfJson (j : Json) : Option Message := Message.ofJson? j
 
 /-- Extension hooks for one loop run. -/
-private def loopHooks (s : AgentSession) (ext : ExtensionHost) : IO (LoopConfig → LoopConfig) := do
+private def loopHooks (_s : AgentSession) (ext : ExtensionHost) : IO (LoopConfig → LoopConfig) := do
   let hasToolCall ← ext.subscribed "tool_call"
   let hasToolResult ← ext.subscribed "tool_result"
   let hasContext ← ext.subscribed "context"
@@ -425,6 +433,11 @@ partial def AgentSession.runLoop (s : AgentSession) (prompts : Option (Array Mes
       let m ← popQueue s.followUps (s.cfg.settings.string? "followUpMode" == some "all")
       unless m.isEmpty do emitQueue s
       return m
+    policy := s.cfg.policy
+    stopConfig := s.cfg.stopConfig
+    onTrace := ← match s.cfg.tracePath with
+      | some path => makeTraceWriter path
+      | none => pure (fun _ => pure ())
     prepareNextTurn := some fun _ => do
       -- An aborted run ends at its next request; it starts no compaction on the way.
       if ← signal.get then return none
@@ -454,6 +467,8 @@ partial def AgentSession.runLoop (s : AgentSession) (prompts : Option (Array Mes
     | some ps => runAgentLoop ps ctx config emit signal (providerStream s.cfg.env)
     | none => runAgentLoopContinue ctx config emit signal (providerStream s.cfg.env)
   s.context.set result.context
+  s.lastStopReason.set result.stopReason
+  s.lastCounters.set result.counters
 
 /-- After a run: retry retryable errors with backoff, recover from context overflow by compacting,
 and compact at the threshold (pi's `_handlePostAgentRun` and `_checkCompaction`). -/

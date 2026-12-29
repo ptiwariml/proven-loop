@@ -249,6 +249,7 @@ def refuseProtectedPath (protectedPaths : List String) (action path : String) : 
 def readTool (cwd : String) (protectedPaths : List String := []) : AgentTool where
   tool := { name := "read", parameters := readSchema, description :=
     s!"Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to {defaultMaxLines} lines or {defaultMaxBytes / 1024}KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete." }
+  effect := .read
   label := "read"
   execute := fun _ args signal _ => do
     if ← signal.get then throw <| IO.userError "Operation aborted"
@@ -361,6 +362,7 @@ default so that every caller decides which credentials the shell sees; see
 def bashTool (cwd : String) (env : Array (String × Option String)) : AgentTool where
   tool := { name := "bash", parameters := bashSchema, description :=
     s!"Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last {defaultMaxLines} lines or {defaultMaxBytes / 1024}KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds." }
+  effect := .write
   label := "bash"
   execute := fun _ args signal _ => do
     let command := str args "command"
@@ -536,6 +538,7 @@ whether a guessed text occurs in it. -/
 def editTool (cwd : String) (lock : Std.Mutex Unit) (protectedPaths : List String := []) : AgentTool where
   tool := { name := "edit", parameters := editSchema, description :=
     "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes." }
+  effect := .write
   label := "edit"
   prepareArguments := some prepareEditArguments
   execute := fun _ args signal _ => do
@@ -567,6 +570,7 @@ private def writeSchema : Json := obj [("type", toJson "object"),
 def writeTool (cwd : String) (lock : Std.Mutex Unit) : AgentTool where
   tool := { name := "write", parameters := writeSchema, description :=
     "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories." }
+  effect := .write
   label := "write"
   execute := fun _ args signal _ => do
     if ← signal.get then throw <| IO.userError "Operation aborted"
@@ -586,6 +590,7 @@ def toolSnippet : String → Option String
   | "grep" => some "Search file contents for patterns (respects .gitignore)"
   | "find" => some "Find files by glob pattern (respects .gitignore)"
   | "ls" => some "List directory contents"
+  | "calc" => some "Evaluate basic arithmetic (add, sub, mul, div)"
   | _ => none
 
 def toolGuidelines : String → List String

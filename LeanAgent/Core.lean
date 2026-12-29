@@ -326,8 +326,22 @@ inductive ToolExecutionMode where
   | sequential | parallel
   deriving Inhabited, BEq, Repr
 
+/-- Side-effect classification for a tool. Unknown or external tools default to `write`. -/
+inductive Effect where
+  | read
+  | write
+  deriving BEq, DecidableEq, Repr, Inhabited
+
+def Effect.toString : Effect → String
+  | .read => "read"
+  | .write => "write"
+
+instance : ToString Effect := ⟨Effect.toString⟩
+instance : ToJson Effect := ⟨fun e => toJson e.toString⟩
+
 structure AgentTool where
   tool : Tool
+  effect : Effect := .write
   label : String := ""
   /-- Compatibility shim applied to raw arguments before validation. -/
   prepareArguments : Option (Json → Json) := none
